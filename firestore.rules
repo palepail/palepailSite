@@ -1,46 +1,78 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Allow public reads for leaderboard
+    // The games have no sign-in, so anyone can add a score. Entries can't be changed or deleted
+    // afterwards, and only the fields below are accepted (no IP addresses or other extras).
+    function validName(name) {
+      return name is string && name.size() > 0 && name.size() <= 20;
+    }
+    function validDifficulty(difficulty) {
+      return difficulty in ['easy', 'normal', 'hard'];
+    }
+    function validScore(score) {
+      return score is number && score > 0 && score <= 10000000;
+    }
+
+    // Not written by the site any more; kept readable for old entries.
     match /leaderboard/{entry} {
       allow read: if true;
-      allow write: if request.auth != null ||
-                   (request.resource.data.score > 0 &&
-                    request.resource.data.name.size() > 0 &&
-                    request.resource.data.name.size() <= 20 &&
-                    request.resource.data.difficulty in ['easy', 'normal', 'hard']);
+      allow create: if request.resource.data.keys().hasOnly(['name', 'score', 'difficulty', 'date']) &&
+                    validScore(request.resource.data.score) &&
+                    validName(request.resource.data.name) &&
+                    validDifficulty(request.resource.data.difficulty);
     }
-    // Allow public reads and writes for NumberCrunch leaderboard
+
     match /NumberCrunchLeaderboard/{entry} {
       allow read: if true;
-      allow write: if request.auth != null ||
-                   (request.resource.data.score > 0 &&
-                    request.resource.data.name.size() > 0 &&
-                    request.resource.data.name.size() <= 20 &&
-                    request.resource.data.difficulty in ['easy', 'normal', 'hard'] &&
-                    request.resource.data.level > 0);
+      allow create: if request.resource.data.keys().hasOnly(['name', 'score', 'difficulty', 'level', 'date']) &&
+                    request.resource.data.keys().hasAll(['name', 'score', 'difficulty', 'level', 'date']) &&
+                    validScore(request.resource.data.score) &&
+                    validName(request.resource.data.name) &&
+                    validDifficulty(request.resource.data.difficulty) &&
+                    request.resource.data.level is int &&
+                    request.resource.data.level > 0 &&
+                    request.resource.data.level <= 1000 &&
+                    request.resource.data.date is timestamp;
     }
-    // Allow public reads and writes for NumberCrunch replays
+
+    // Replays are played back to other players as Gauntlet opponents, so their shape is checked
+    // here and again by the game when it loads them.
     match /NumberCrunchReplays/{entry} {
       allow read: if true;
-      allow write: if request.auth != null ||
-                   (request.resource.data.sessionId.size() > 0 &&
+      allow create: if request.resource.data.keys().hasOnly([
+                      'sessionId', 'target', 'difficulty', 'startTime', 'endTime', 'actions',
+                      'totalDamageDealt', 'enemyHealthAtStart', 'playerHealthAtStart', 'gridSeed',
+                      'scrambleSeeds', 'playerName']) &&
+                    request.resource.data.sessionId is string &&
+                    request.resource.data.sessionId.size() > 0 &&
+                    request.resource.data.sessionId.size() <= 100 &&
+                    request.resource.data.target is int &&
                     request.resource.data.target > 0 &&
-                    request.resource.data.difficulty in ['easy', 'normal', 'hard'] &&
+                    request.resource.data.target <= 5000 &&
+                    validDifficulty(request.resource.data.difficulty) &&
+                    request.resource.data.startTime is number &&
                     request.resource.data.startTime > 0 &&
+                    request.resource.data.endTime is number &&
                     request.resource.data.endTime > request.resource.data.startTime &&
                     request.resource.data.actions is list &&
                     request.resource.data.actions.size() <= 40 &&
+                    request.resource.data.totalDamageDealt is number &&
                     request.resource.data.totalDamageDealt >= 0 &&
+                    request.resource.data.enemyHealthAtStart is number &&
                     request.resource.data.enemyHealthAtStart > 0 &&
-                    request.resource.data.playerHealthAtStart >= 0 &&
+                    request.resource.data.enemyHealthAtStart <= 100000 &&
+                    request.resource.data.playerHealthAtStart is number &&
+                    request.resource.data.playerHealthAtStart > 0 &&
+                    request.resource.data.playerHealthAtStart <= 100000 &&
+                    request.resource.data.gridSeed is number &&
                     request.resource.data.gridSeed >= 0 &&
-                    request.resource.data.scrambleSeeds is list);
-      allow update: if request.auth != null ||
-                    (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['playerName']) &&
-                     request.resource.data.playerName is string &&
-                     request.resource.data.playerName.size() > 0 &&
-                     request.resource.data.playerName.size() <= 20);
+                    request.resource.data.scrambleSeeds is list &&
+                    request.resource.data.scrambleSeeds.size() <= 10 &&
+                    (!('playerName' in request.resource.data) ||
+                     validName(request.resource.data.playerName));
+      // The game renames a session's replays when the player enters a leaderboard name.
+      allow update: if request.resource.data.diff(resource.data).affectedKeys().hasOnly(['playerName']) &&
+                    validName(request.resource.data.playerName);
     }
   }
 }

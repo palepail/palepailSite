@@ -528,6 +528,12 @@ export class NumberCrunch implements OnInit, OnDestroy {
 
   // Game loop
   private animationFrameId: number = 0;
+  private gameLoopRunning = false;
+  // Kept so ngOnDestroy removes the same functions ngOnInit added.
+  private readonly handleVisibilityChangeListener = () => this.handleVisibilityChange();
+  private readonly handleWindowFocusListener = () => this.handleWindowFocus();
+  private readonly handleWindowBlurListener = () => this.handleWindowBlur();
+  private readonly handleWindowResizeListener = () => this.handleWindowResize();
 
   constructor(
     private cdr: ChangeDetectorRef,
@@ -1262,23 +1268,23 @@ export class NumberCrunch implements OnInit, OnDestroy {
     }
     if (this.playerDeathSound1) {
       this.playerDeathSound1.muted = isMuted;
-      this.playerDeathSound1.volume = volume * 1.3;
+      this.playerDeathSound1.volume = Math.min(1, volume * 1.3);
     }
     if (this.playerDeathSound2) {
       this.playerDeathSound2.muted = isMuted;
-      this.playerDeathSound2.volume = volume * 1.3;
+      this.playerDeathSound2.volume = Math.min(1, volume * 1.3);
     }
     if (this.playerDeathSound3) {
       this.playerDeathSound3.muted = isMuted;
-      this.playerDeathSound3.volume = volume * 1.3;
+      this.playerDeathSound3.volume = Math.min(1, volume * 1.3);
     }
     if (this.playerDeathSound4) {
       this.playerDeathSound4.muted = isMuted;
-      this.playerDeathSound4.volume = volume * 1.3;
+      this.playerDeathSound4.volume = Math.min(1, volume * 1.3);
     }
     if (this.enemyDeathSound) {
       this.enemyDeathSound.muted = isMuted;
-      this.enemyDeathSound.volume = volume * 1.3;
+      this.enemyDeathSound.volume = Math.min(1, volume * 1.3);
     }
     if (this.upgradeSound) {
       this.upgradeSound.muted = isMuted;
@@ -1396,12 +1402,12 @@ export class NumberCrunch implements OnInit, OnDestroy {
     this.startGameLoop();
 
     // Add visibility change listener to handle screen off/on
-    document.addEventListener('visibilitychange', this.handleVisibilityChange.bind(this));
+    document.addEventListener('visibilitychange', this.handleVisibilityChangeListener);
 
     // Add window focus/blur listeners to pause BGM when window loses focus
-    window.addEventListener('focus', this.handleWindowFocus.bind(this));
-    window.addEventListener('blur', this.handleWindowBlur.bind(this));
-    window.addEventListener('resize', this.handleWindowResize.bind(this));
+    window.addEventListener('focus', this.handleWindowFocusListener);
+    window.addEventListener('blur', this.handleWindowBlurListener);
+    window.addEventListener('resize', this.handleWindowResizeListener);
 
     // Load assets asynchronously
     this.loadAllAssets()
@@ -1497,14 +1503,15 @@ export class NumberCrunch implements OnInit, OnDestroy {
     document.body.classList.remove('number-crunch-active');
 
     // Remove visibility change listener
-    document.removeEventListener('visibilitychange', this.handleVisibilityChange.bind(this));
+    document.removeEventListener('visibilitychange', this.handleVisibilityChangeListener);
 
     // Remove window focus/blur listeners
-    window.removeEventListener('focus', this.handleWindowFocus.bind(this));
-    window.removeEventListener('blur', this.handleWindowBlur.bind(this));
-    window.removeEventListener('resize', this.handleWindowResize.bind(this));
+    window.removeEventListener('focus', this.handleWindowFocusListener);
+    window.removeEventListener('blur', this.handleWindowBlurListener);
+    window.removeEventListener('resize', this.handleWindowResizeListener);
 
     // Stop game loop
+    this.gameLoopRunning = false;
     if (this.animationFrameId) {
       cancelAnimationFrame(this.animationFrameId);
     }
@@ -1839,7 +1846,11 @@ export class NumberCrunch implements OnInit, OnDestroy {
    * This loop handles updating game state and rendering at ~60 FPS.
    */
   private startGameLoop() {
+    // The menu buttons call this again; a second loop would speed the game up and outlive the page.
+    if (this.gameLoopRunning) return;
+    this.gameLoopRunning = true;
     const gameLoop = (currentTime: number) => {
+      if (!this.gameLoopRunning) return;
       const deltaTime = currentTime - this.lastTime;
       this.lastTime = currentTime;
 

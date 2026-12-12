@@ -28,6 +28,27 @@ export interface LevelRecording {
   scrambleSeeds: number[]; // Seeds for deterministic scrambling
 }
 
+const isNumber = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isFinite(value);
+
+function isPlayableReplay(replay: LevelRecording): boolean {
+  return (
+    isNumber(replay.enemyHealthAtStart) && replay.enemyHealthAtStart > 0 &&
+    isNumber(replay.playerHealthAtStart) && replay.playerHealthAtStart > 0 &&
+    isNumber(replay.startTime) && isNumber(replay.endTime) && replay.endTime > replay.startTime &&
+    isNumber(replay.gridSeed) &&
+    Array.isArray(replay.scrambleSeeds) && replay.scrambleSeeds.every(isNumber) &&
+    Array.isArray(replay.actions) &&
+    replay.actions.every(
+      (action) =>
+        isNumber(action?.timestamp) &&
+        ['damage', 'scramble', 'healing'].includes(action.type) &&
+        (action.amount === undefined || isNumber(action.amount)),
+    ) &&
+    (replay.playerName === undefined || typeof replay.playerName === 'string')
+  );
+}
+
 @Injectable({ providedIn: 'root' })
 export class NumberCrunchService {
   private playerNames: string[] = [];
@@ -48,22 +69,11 @@ export class NumberCrunchService {
       }
     });
   }
-  private async getIPAddress(): Promise<string | undefined> {
+  async addEntry(entry: LeaderboardEntry): Promise<void> {
     try {
-      const response = await fetch('https://api.ipify.org?format=json');
-      const data = await response.json();
-      return data.ip;
-    } catch (error) {
-      console.error('Error fetching IP address:', error);
-      return undefined;
-    }
-  }
-
-  async addEntry(entry: Omit<LeaderboardEntry, 'ipAddress'>): Promise<void> {
-    try {
-      const ipAddress = await this.getIPAddress();
-      const entryWithIP = { ...entry, ipAddress };
-      await addDoc(collection(db, 'NumberCrunchLeaderboard'), entryWithIP);
+      // Only the fields firestore.rules allows: anything else is rejected.
+      const { name, score, difficulty, level, date } = entry;
+      await addDoc(collection(db, 'NumberCrunchLeaderboard'), { name, score, difficulty, level, date });
     } catch (error) {
       console.error('Error adding entry:', error);
       // Don't throw - let the game continue even if leaderboard fails
@@ -166,7 +176,10 @@ export class NumberCrunchService {
         limit(count)
       );
       const querySnapshot = await getDocs(q);
-      const replays = querySnapshot.docs.map(doc => doc.data() as LevelRecording);
+      // Anyone can write a replay, so drop any the game couldn't play back.
+      const replays = querySnapshot.docs
+        .map(doc => doc.data() as LevelRecording)
+        .filter(isPlayableReplay);
       
       // Sort by endTime after fetching to get fastest times first
       return replays.sort((a, b) => a.endTime - b.endTime);

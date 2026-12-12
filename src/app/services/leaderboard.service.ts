@@ -8,27 +8,13 @@ export interface LeaderboardEntry {
   difficulty: string;
   level: number;
   date: Date;
-  ipAddress?: string;
 }
 
 @Injectable({ providedIn: 'root' })
 export class LeaderboardService {
-  private async getIPAddress(): Promise<string | undefined> {
+  async addEntry(entry: LeaderboardEntry): Promise<void> {
     try {
-      const response = await fetch('https://api.ipify.org?format=json');
-      const data = await response.json();
-      return data.ip;
-    } catch (error) {
-      console.error('Error fetching IP address:', error);
-      return undefined;
-    }
-  }
-
-  async addEntry(entry: Omit<LeaderboardEntry, 'ipAddress'>): Promise<void> {
-    try {
-      const ipAddress = await this.getIPAddress();
-      const entryWithIP = { ...entry, ipAddress };
-      await addDoc(collection(db, 'NumberCrunchLeaderboard'), entryWithIP);
+      await addDoc(collection(db, 'NumberCrunchLeaderboard'), entry);
     } catch (error) {
       console.error('Error adding entry:', error);
       // Don't throw - let the game continue even if leaderboard fails
