@@ -114,19 +114,20 @@ export class Board {
   }
 
   /**
-   * Swaps two neighbouring tiles. A swap that makes no match (and involves no elixir) is undone
+   * Swaps two neighbouring tiles. A swap that makes no match (and isn't an elixir swap) is undone
    * and reported as invalid. Otherwise all matches, specials and cascades are resolved, and the
-   * board is reshuffled if no move is left.
+   * board is reshuffled if no move is left. Sludge can be swapped with a potion when the potion
+   * makes a match in its new spot; two sludge can't be swapped with each other.
    */
   trySwap(a: Cell, b: Cell): SwapResult {
     const first = this.at(a);
     const second = this.at(b);
     if (!first || !second || !Board.adjacent(a, b)) return { valid: false };
-    if (first.kind === 'sludge' || second.kind === 'sludge') return { valid: false };
+    if (first.kind === 'sludge' && second.kind === 'sludge') return { valid: false };
 
     this.swapTiles(a, b);
     let initial: Map<number, ClearedTile> | null = null;
-    if (first.special === 'elixir' || second.special === 'elixir') {
+    if (Board.isElixirSwap(first, second)) {
       // After the swap, `first` sits at b and `second` at a.
       initial = this.elixirSwapClears(b, first, a, second);
     } else if (this.findGroups().length === 0) {
@@ -172,8 +173,8 @@ export class Board {
           if (!this.inBounds(next)) continue;
           const a = this.grid[r][c];
           const b = this.grid[next.r][next.c];
-          if (!a || !b || a.kind === 'sludge' || b.kind === 'sludge') continue;
-          let works = a.special === 'elixir' || b.special === 'elixir';
+          if (!a || !b || (a.kind === 'sludge' && b.kind === 'sludge')) continue;
+          let works = Board.isElixirSwap(a, b);
           if (!works) {
             this.swapTiles({ r, c }, next);
             works = this.findGroups().length > 0;
@@ -282,6 +283,14 @@ export class Board {
         kind: this.at(longest[0])!.kind as PotionKind,
       };
     });
+  }
+
+  /**
+   * An elixir swapped with a potion goes off without needing a match. Swapped with sludge it's
+   * just a normal swap (it would otherwise wipe every sludge off the board).
+   */
+  private static isElixirSwap(a: Tile, b: Tile): boolean {
+    return (a.special === 'elixir' || b.special === 'elixir') && a.kind !== 'sludge' && b.kind !== 'sludge';
   }
 
   /** What swapping an elixir clears: every potion of the other's kind (or everything, for two). */

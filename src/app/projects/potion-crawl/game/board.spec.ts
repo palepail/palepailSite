@@ -151,9 +151,40 @@ describe('Board', () => {
     expect(splashed.map((c) => c.cell)).toEqual([{ r: 1, c: 1 }]);
   });
 
-  it('sludge cannot be swapped', () => {
+  it('sludge can be swapped when the potion moving into its place makes a match', () => {
     const board = boardFrom(['s f f w', 'f h a v', 'w v h a']);
+    const result = board.trySwap({ r: 0, c: 0 }, { r: 1, c: 0 });
+    expect(result.valid).toBe(true);
+    if (!result.valid) return;
+    // The fire potion completed the row; the sludge it swapped with was splashed by the match.
+    const cleared = result.steps[0].cleared;
+    expect(cleared.filter((c) => c.tile.kind === 'fire').length).toBe(3);
+    expect(cleared.some((c) => c.tile.kind === 'sludge' && c.cause === 'splash')).toBe(true);
+  });
+
+  it('sludge cannot be swapped when nothing would match', () => {
+    const board = boardFrom(['s f a w', 'h i f v', 'w v h a']);
     expect(board.trySwap({ r: 0, c: 0 }, { r: 1, c: 0 }).valid).toBe(false);
+    expect(kinds(board)[0][0]).toBe('sludge');
+    const two = boardFrom(['s s f', 'f h a', 'w v h']);
+    expect(two.trySwap({ r: 0, c: 0 }, { r: 0, c: 1 }).valid).toBe(false);
+  });
+
+  it('an elixir swapped with sludge needs a match like any other swap', () => {
+    const board = boardFrom(['s h! a w', 'f i v h', 'w v h a']);
+    expect(board.trySwap({ r: 0, c: 0 }, { r: 0, c: 1 }).valid).toBe(false);
+    expect(board.tiles().filter((t) => t.tile.kind === 'sludge')).toHaveLength(1);
+  });
+
+  it('finds moves that swap a potion into a sludge spot', () => {
+    // The only match available: fire (1,0) into the sludge at (0,0) completes the top row.
+    const board = boardFrom(['s f f', 'f h a', 'w v h']);
+    expect(board.hasMove()).toBe(true);
+    const move = board.findMove(() => 0);
+    expect(move).toEqual([
+      { r: 0, c: 0 },
+      { r: 1, c: 0 },
+    ]);
   });
 
   it('refills the board after every step, and reports cascades with rising combo numbers', () => {
