@@ -181,6 +181,7 @@ export class BoardRenderer {
   }
 
   async setBoard(board: Board): Promise<void> {
+    this.wildVolatiles = !!board.rules.wildVolatiles;
     this.rows = board.rows;
     this.cols = board.cols;
     this.clearSelection();
@@ -423,6 +424,9 @@ export class BoardRenderer {
     return object;
   }
 
+  /** Kaleidoscope: volatiles are drawn as rainbow wildcards. */
+  private wildVolatiles = false;
+
   private setSpecial(object: PotionObject, special: Special): void {
     if (object.special === special) return;
     if (object.decoration) object.body.remove(object.decoration);
@@ -432,7 +436,22 @@ export class BoardRenderer {
     const color = special === 'elixir' ? 0xfff1a8 : POTIONS[object.tile.kind as keyof typeof POTIONS].color;
     const material = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.95 });
     const decoration = new THREE.Group();
-    if (special === 'volatile') {
+    if (special === 'volatile' && this.wildVolatiles) {
+      // Kaleidoscope: three rings a third of the colour wheel apart, plus a halo, all cycling
+      // through the rainbow every frame.
+      const rings = [0, 1, 2].map((i) => {
+        const ring = new THREE.Mesh(this.ringGeometry, new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.95 }));
+        ring.rotation.set(i === 2 ? 0 : (i ? -1 : 1) * (Math.PI / 2.6), i === 2 ? Math.PI / 2 : 0, 0);
+        return ring;
+      });
+      const halo = new THREE.Sprite(
+        new THREE.SpriteMaterial({ map: this.glowTexture, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }),
+      );
+      halo.scale.setScalar(1.6);
+      halo.position.z = -0.3;
+      decoration.add(...rings, halo);
+      decoration.userData['rainbow'] = [...rings.map((r) => r.material), halo.material];
+    } else if (special === 'volatile') {
       const a = new THREE.Mesh(this.ringGeometry, material);
       const b = new THREE.Mesh(this.ringGeometry, material);
       a.rotation.x = Math.PI / 2.6;
@@ -565,7 +584,11 @@ export class BoardRenderer {
       const bob = Math.sin(seconds * 1.6 + object.phase) * 0.03;
       object.body.position.y = bob;
       object.body.rotation.y = Math.sin(seconds * 0.8 + object.phase) * 0.35;
-      if (object.decoration) object.decoration.rotation.z += dt * (object.special === 'elixir' ? 1.4 : 2.2);
+      if (object.decoration) {
+        object.decoration.rotation.z += dt * (object.special === 'elixir' ? 1.4 : 2.2);
+        const rainbow = object.decoration.userData['rainbow'] as { color: THREE.Color }[] | undefined;
+        rainbow?.forEach((m, i) => m.color.setHSL((seconds * 0.35 + object.phase + i / 3) % 1, 0.95, 0.6));
+      }
       const highlighted =
         (this.hovered && this.cellOf(object) === cellKey(this.hovered)) ||
         (this.selected && this.cellOf(object) === cellKey(this.selected));

@@ -149,6 +149,35 @@ describe('Board', () => {
     }
   });
 
+  it('with the Kaleidoscope rule, a volatile is wild and matches any colour', () => {
+    const layout = ['f f a h', 'w v i* a', 'h a w v'];
+    // Swapping the frost volatile up next to two fire potions: only a match if it's wild.
+    expect(boardFrom(layout).trySwap({ r: 0, c: 2 }, { r: 1, c: 2 }).valid).toBe(false);
+    const swap = boardFrom(layout, 1, { wildVolatiles: true }).trySwap({ r: 0, c: 2 }, { r: 1, c: 2 });
+    expect(swap.valid).toBe(true);
+    if (!swap.valid) return;
+    const first = swap.steps[0];
+    const matched = first.cleared.filter((c) => c.cause === 'match').map((c) => c.cell);
+    expect(matched).toEqual(
+      expect.arrayContaining([
+        { r: 0, c: 0 },
+        { r: 0, c: 1 },
+        { r: 0, c: 2 },
+      ]),
+    );
+    // It's still a volatile: matching it sets off its lasers.
+    expect(first.triggered).toContain('volatile');
+  });
+
+  it('a wild volatile between two colours completes both lines', () => {
+    const board = boardFrom(['f f h i i', 'a w v* h a', 'w h a v w'], 1, { wildVolatiles: true });
+    const swap = board.trySwap({ r: 0, c: 2 }, { r: 1, c: 2 });
+    expect(swap.valid).toBe(true);
+    if (!swap.valid) return;
+    const matched = swap.steps[0].cleared.filter((c) => c.cause === 'match').map((c) => `${c.cell.r},${c.cell.c}`);
+    expect(matched).toEqual(expect.arrayContaining(['0,0', '0,1', '0,2', '0,3', '0,4']));
+  });
+
   it('lasered potions are counted, so their effects apply', () => {
     const swap = boardFrom(['h f f* i', 'a v i f', 'w a h v', 'v h a w']).trySwap({ r: 0, c: 3 }, { r: 1, c: 3 });
     if (!swap.valid) throw new Error('expected a valid swap');

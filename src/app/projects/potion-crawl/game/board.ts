@@ -79,6 +79,8 @@ export interface BoardRules {
   diagonalLasers?: boolean;
   /** Making a match of 5 reshuffles the board once the swap has resolved. */
   shuffleOnFive?: boolean;
+  /** Volatiles are rainbow wildcards: they match with any potion around them. */
+  wildVolatiles?: boolean;
 }
 
 /** How likely each potion is to drop in, relative to the others. Missing kinds count as 1. */
@@ -258,34 +260,49 @@ export class Board {
     this.grid[b.r][b.c] = tile;
   }
 
-  /** Runs of 3+ matching potions, merged into groups where they cross (L and T shapes). */
+  /** With the Kaleidoscope rule, volatiles are wild: they count as any potion when matching. */
+  private isWild(tile: Tile | null): boolean {
+    return !!tile && !!this.rules.wildVolatiles && tile.special === 'volatile' && tile.kind !== 'sludge';
+  }
+
+  /**
+   * Runs of 3+ matching potions, merged into groups where they cross (L and T shapes). A wild
+   * volatile joins the run on either side of it, so it can complete two different colours at once.
+   */
   private findGroups(): { cells: Cell[]; longest: Cell[]; crossed: boolean; kind: PotionKind }[] {
-    const runs: { cells: Cell[]; horizontal: boolean }[] = [];
+    const runs: { cells: Cell[]; horizontal: boolean; kind: PotionKind }[] = [];
     const scan = (horizontal: boolean) => {
       const outer = horizontal ? this.rows : this.cols;
       const inner = horizontal ? this.cols : this.rows;
       for (let o = 0; o < outer; o++) {
-        let start = 0;
-        for (let i = 1; i <= inner; i++) {
-          const cellAt = (n: number): Cell => (horizontal ? { r: o, c: n } : { r: n, c: o });
-          const kindAt = (n: number) => (n < inner ? this.at(cellAt(n))?.kind : undefined);
-          const startKind = kindAt(start);
-          if (i < inner && kindAt(i) === startKind) continue;
-          if (startKind && startKind !== 'sludge' && i - start >= 3) {
-            runs.push({ cells: Array.from({ length: i - start }, (_, n) => cellAt(start + n)), horizontal });
+        const line = Array.from({ length: inner }, (_, n): Cell => (horizontal ? { r: o, c: n } : { r: n, c: o }));
+        const found: { start: number; end: number; kind: PotionKind }[] = [];
+        for (let i = 0; i < inner; i++) {
+          // The longest run starting here: wilds fit anything, everything else must share a kind.
+          let kind: PotionKind | null = null;
+          let j = i;
+          for (; j < inner; j++) {
+            const tile = this.at(line[j]);
+            if (!tile || tile.kind === 'sludge') break;
+            if (this.isWild(tile)) continue;
+            if (kind === null) kind = tile.kind;
+            else if (tile.kind !== kind) break;
           }
-          start = i;
+          if (kind && j - i >= 3 && !found.some((f) => f.kind === kind && f.start <= i && f.end >= j)) {
+            found.push({ start: i, end: j, kind });
+          }
         }
+        for (const f of found) runs.push({ cells: line.slice(f.start, f.end), horizontal, kind: f.kind });
       }
     };
     scan(true);
     scan(false);
 
-    // Union runs that share a cell.
-    const groups: { runs: typeof runs; cells: Map<number, Cell> }[] = [];
+    // Union runs of the same kind that share a cell.
+    const groups: { runs: typeof runs; cells: Map<number, Cell>; kind: PotionKind }[] = [];
     for (const run of runs) {
-      const touching = groups.filter((g) => run.cells.some((cell) => g.cells.has(key(cell))));
-      const merged = { runs: [run], cells: new Map(run.cells.map((cell) => [key(cell), cell])) };
+      const touching = groups.filter((g) => g.kind === run.kind && run.cells.some((cell) => g.cells.has(key(cell))));
+      const merged = { runs: [run], cells: new Map(run.cells.map((cell) => [key(cell), cell])), kind: run.kind };
       for (const g of touching) {
         merged.runs.push(...g.runs);
         g.cells.forEach((cell, k) => merged.cells.set(k, cell));
@@ -299,7 +316,7 @@ export class Board {
         cells: [...g.cells.values()],
         longest,
         crossed: g.runs.some((r) => r.horizontal) && g.runs.some((r) => !r.horizontal),
-        kind: this.at(longest[0])!.kind as PotionKind,
+        kind: g.kind,
       };
     });
   }

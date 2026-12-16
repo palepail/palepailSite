@@ -116,7 +116,11 @@ export const hpCap = (state: RunState) => (has(state, 'overflowChalice') ? Math.
 
 /** Board rule changes from relics. */
 export function boardRules(state: RunState): BoardRules {
-  return { diagonalLasers: has(state, 'starburstCore'), shuffleOnFive: has(state, 'chaosOrb') };
+  return {
+    diagonalLasers: has(state, 'starburstCore'),
+    shuffleOnFive: has(state, 'chaosOrb'),
+    wildVolatiles: has(state, 'kaleidoscope'),
+  };
 }
 
 /** Damage Chaos Orb deals to every enemy when matching 5 shuffles the board. */

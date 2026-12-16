@@ -209,6 +209,7 @@ export type RelicId =
   | 'manaSiphon'
   | 'wardingCharm'
   | 'refractor'
+  | 'kaleidoscope'
   // Boss relics
   | 'miasma'
   | 'contagion'
@@ -252,6 +253,7 @@ export const RELICS: Record<RelicId, Relic> = {
   manaSiphon: { id: 'manaSiphon', name: 'Mana Siphon', icon: '🔋', description: 'Each enemy you defeat charges your special bar by 3.' },
   wardingCharm: { id: 'wardingCharm', name: 'Warding Charm', icon: '📿', description: 'Start every fight with 6 extra shield.' },
   refractor: { id: 'refractor', name: 'Refractor', icon: '🔆', description: 'Potions destroyed by lasers and elixirs count double.' },
+  kaleidoscope: { id: 'kaleidoscope', name: 'Kaleidoscope', icon: '🪩', description: 'Volatile potions turn rainbow and match with any potion around them.' },
   // Boss relics: only offered after beating a boss.
   miasma: { id: 'miasma', name: 'Miasma', icon: '☁️', description: 'Boss relic. Venom potions also poison every other enemy for half as much.' },
   contagion: { id: 'contagion', name: 'Contagion', icon: '🦠', description: "Boss relic. When a poisoned enemy dies, its remaining poison spreads to every other enemy." },
