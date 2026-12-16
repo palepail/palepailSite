@@ -86,6 +86,13 @@
                       >{{ elementIcon(element) }}½</span
                     >
                   }
+                  @if (enemy.chilled) {
+                    <span
+                      class="tag chilled"
+                      title="Chilled: frost can't delay it again until it attacks"
+                      >❄</span
+                    >
+                  }
                   @if (enemy.poison) {
                     <span class="tag poison" title="Poison">☠{{ enemy.poison }}</span>
                   }
@@ -290,11 +297,26 @@
                 {{ character()?.ability?.name }} ({{ abilityPower() }})
               </button>
             </div>
+            @if (relicTip(); as tip) {
+              <div class="relic-tip" role="status">
+                <strong>{{ tip.icon }} {{ tip.name }}</strong> {{ tip.description }}
+              </div>
+            }
             <ul class="relics" aria-label="Relics">
               @for (relic of relics(); track relic.id) {
-                <li [title]="relic.name + ': ' + relic.description">
-                  <span aria-hidden="true">{{ relic.icon }}</span>
-                  <span class="sr-only">{{ relic.name }}: {{ relic.description }}</span>
+                <li>
+                  <button
+                    type="button"
+                    class="relic"
+                    [class.active]="relicTip() === relic"
+                    [attr.aria-label]="relic.name + ': ' + relic.description"
+                    (pointerenter)="hoverRelic(relic, $event)"
+                    (pointerleave)="leaveRelic($event)"
+                    (click)="pressRelic(relic)"
+                    (contextmenu)="$event.preventDefault(); pressRelic(relic, true)"
+                  >
+                    {{ relic.icon }}
+                  </button>
                 </li>
               } @empty {
                 <li class="none">No relics yet</li>

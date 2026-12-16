@@ -26,6 +26,8 @@ export interface Enemy {
   /** Turns until it attacks; it attacks when this reaches 0. */
   countdown: number;
   poison: number;
+  /** Delayed by frost since its last attack: it can't be delayed again until it attacks. */
+  chilled: boolean;
   sludge: number;
   armor: number;
   weak: Element[];
@@ -195,6 +197,7 @@ export function startFight(state: RunState, kind: FightKind, rng: Rng): void {
       // Stagger groups so they don't all strike on the same turn.
       countdown: template.interval + (i % 2),
       poison: 0,
+      chilled: false,
       sludge: template.sludge ?? 0,
       armor: template.armor ?? 0,
       weak: template.weak ?? [],
@@ -232,12 +235,12 @@ export function playerTurn(state: RunState, steps: Step[]): TurnResult {
   state.turns++;
   const perCascade = has(state, 'cascadeCharm') ? 0.5 : 0.25;
   const weighted = emptyCounts();
-  let frostMatches = 0;
+  let frostMatch = false;
   const triggered: Special[] = [];
   for (const step of steps) {
     const multiplier = 1 + perCascade * (step.combo - 1);
     for (const kind of POTION_KINDS) weighted[kind] += step.counts[kind] * multiplier;
-    if (step.counts.frost >= 3) frostMatches++;
+    if (step.counts.frost >= 3) frostMatch = true;
     triggered.push(...step.triggered);
   }
 
@@ -282,10 +285,13 @@ export function playerTurn(state: RunState, steps: Step[]): TurnResult {
     const perPotion = (state.character === 'venom' ? 2 : 1) + (has(state, 'viperFang') ? 1 : 0);
     result.poisoned = Math.round(weighted.venom * perPotion * affinity(state, stillTarget, 'venom').multiplier);
     stillTarget.poison += result.poisoned;
-    if (frostMatches) {
+    // Frost delays the target once; then it's chilled until it next attacks, so it can't be
+    // stalled forever.
+    if (frostMatch && !stillTarget.chilled) {
       const resist = stillTarget.resist.includes('frost') ? 1 : 0;
-      result.delayed = Math.max(0, frostMatches * (1 + (state.character === 'frost' ? 1 : 0) + (has(state, 'frostCrown') ? 1 : 0)) - resist);
+      result.delayed = Math.max(0, 1 + (state.character === 'frost' ? 1 : 0) + (has(state, 'frostCrown') ? 1 : 0) - resist);
       stillTarget.countdown += result.delayed;
+      stillTarget.chilled = result.delayed > 0;
     }
   }
 
@@ -347,7 +353,10 @@ export function useAbility(state: RunState): AbilityResult {
     case 'frost':
       for (const enemy of alive(state)) {
         strike(enemy, power);
-        if (enemy.hp > 0) enemy.countdown += 2;
+        if (enemy.hp > 0) {
+          enemy.countdown += 2;
+          enemy.chilled = true;
+        }
       }
       result.delayed = 2;
       break;
@@ -383,6 +392,7 @@ export function enemyTurn(state: RunState): EnemyEvent[] {
     enemy.countdown--;
     if (enemy.countdown > 0) continue;
     enemy.countdown = enemy.interval;
+    enemy.chilled = false;
     const damage = Math.max(0, enemy.attack - (has(state, 'thickGlass') ? 2 : 0));
     const blocked = Math.min(state.shield, damage);
     state.shield -= blocked;

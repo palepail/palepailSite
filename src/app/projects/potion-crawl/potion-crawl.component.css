@@ -472,14 +472,20 @@
 }
 
 .relics li.none {
-  width: auto;
+  align-items: center;
+  height: 2rem;
   padding: 0 0.6rem;
+  border: 1px dashed var(--panel-edge);
+  border-radius: 8px;
   font-size: 0.75rem;
   color: var(--muted);
-  cursor: default;
 }
 
 .relics li {
+  display: flex;
+}
+
+.relic {
   display: grid;
   place-items: center;
   width: 2rem;
@@ -487,7 +493,33 @@
   border-radius: 8px;
   background: rgba(255, 255, 255, 0.08);
   border: 1px solid var(--panel-edge);
+  font-size: 1rem;
   cursor: help;
+  -webkit-touch-callout: none;
+  user-select: none;
+}
+
+.relic.active,
+.relic:hover {
+  border-color: var(--gold);
+}
+
+.relic-tip {
+  position: absolute;
+  bottom: 2.6rem;
+  left: 0;
+  right: 0;
+  z-index: 8;
+  padding: 0.45rem 0.7rem;
+  background: #120b1f;
+  border: 1px solid var(--gold);
+  border-radius: 8px;
+  font-size: 0.82rem;
+  text-align: left;
+}
+
+.tag.chilled {
+  background: rgba(79, 200, 255, 0.25);
 }
 
 /* --- Floating numbers ------------------------------------------------------------------- */

@@ -13,7 +13,7 @@ import { RouterLink } from '@angular/router';
 import { GameAudio, Track } from './game/audio';
 import { Board, Cell } from './game/board';
 import { BoardRenderer } from './game/board-renderer';
-import { AREAS, CHARACTERS, Element, GameEvent, POTIONS, RELICS } from './game/content';
+import { AREAS, CHARACTERS, Element, GameEvent, POTIONS, RELICS, Relic } from './game/content';
 import { MapNode } from './game/map';
 import {
   Enemy,
@@ -118,6 +118,9 @@ export class PotionCrawlComponent implements AfterViewInit, OnDestroy {
   readonly area = computed(() => AREAS[this.view()?.area ?? 0]);
   readonly enemies = computed(() => (this.phase() === 'battle' || this.phase() === 'over' ? (this.view()?.enemies ?? []) : []));
   readonly relics = computed(() => (this.view()?.relics ?? []).map((id) => RELICS[id]));
+  /** The relic whose effect is shown above the relic row. */
+  readonly relicTip = signal<Relic | null>(null);
+  private relicTipTimer?: ReturnType<typeof setTimeout>;
   readonly canUseAbility = computed(() => {
     const view = this.view();
     return !!view && abilityReady(view) && !this.busy() && this.phase() === 'battle';
@@ -311,6 +314,32 @@ export class PotionCrawlComponent implements AfterViewInit, OnDestroy {
       this.say(`You descend into ${AREAS[run.area].name}, and recover some HP on the way.`);
       this.showMap();
     }
+  }
+
+  // --- Relic info: hover with a mouse, tap or long-press on touch ------------------------------
+
+  hoverRelic(relic: Relic, event: PointerEvent): void {
+    if (event.pointerType === 'mouse') this.relicTip.set(relic);
+  }
+
+  leaveRelic(event: PointerEvent): void {
+    if (event.pointerType === 'mouse') this.hideRelic();
+  }
+
+  /** A tap (or long press) shows the relic's effect for a few seconds; tapping it again hides it. */
+  pressRelic(relic: Relic, longPress = false): void {
+    clearTimeout(this.relicTipTimer);
+    if (this.relicTip() === relic && !longPress) {
+      this.relicTip.set(null);
+      return;
+    }
+    this.relicTip.set(relic);
+    this.relicTipTimer = setTimeout(() => this.relicTip.set(null), 5000);
+  }
+
+  hideRelic(): void {
+    clearTimeout(this.relicTipTimer);
+    this.relicTip.set(null);
   }
 
   rewardTitle(): string {
