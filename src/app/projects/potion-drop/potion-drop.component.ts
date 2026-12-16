@@ -12,6 +12,17 @@ import { RouterLink } from '@angular/router';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { LeaderboardService } from '../../services/leaderboard.service';
+import {
+  Snowfall,
+  drawCase,
+  drawFestiveButton,
+  drawGarland,
+  drawOrnament,
+  drawSky,
+  drawSnowbank,
+  drawSparkles,
+  ornamentColor,
+} from './holiday-art';
 import { MAX_TYPE, POTION_RADII, PotionWorld } from './physics';
 
 /** A short expanding ring where two potions merged. */
@@ -53,6 +64,8 @@ export class PotionDropComponent implements OnInit, OnDestroy {
   // Physics (see physics.ts)
   private world!: PotionWorld;
   private rings: MergeRing[] = [];
+  private readonly snow = new Snowfall(400, 500);
+  private time = 0;
 
   // Game state
   currentState: GameState = GameState.MENU;
@@ -69,19 +82,6 @@ export class PotionDropComponent implements OnInit, OnDestroy {
   private canvasScale = 1;
 
   // Potion constants
-  private readonly POTION_COLORS = [
-    '#FF6B6B', // Small potion
-    '#FF8E53', // Medium potion
-    '#FFD93D', // Large potion
-    '#6BCF7F', // Extra large potion
-    '#4ECDC4', // Giant potion
-    '#45B7D1', // Mega potion
-    '#96CEB4', // Ultra potion
-    '#FFEAA7', // Epic potion
-    '#DDA0DD', // Legendary potion
-    '#98D8C8', // Mythical potion
-    '#F7DC6F', // Divine potion
-  ];
   private readonly POTION_RADII = POTION_RADII;
   private readonly CONTAINER_WIDTH = 320;
   private readonly CONTAINER_TOP = 70;
@@ -276,13 +276,15 @@ export class PotionDropComponent implements OnInit, OnDestroy {
   }
 
   private update(deltaTime: number) {
+    this.time += deltaTime;
+    this.snow.update(deltaTime);
     this.rings = this.rings.filter((ring) => (ring.age += deltaTime) < 450);
     if (this.currentState !== GameState.PLAYING) return;
 
     // Physics runs in fixed steps inside the world, so it feels the same at any frame rate.
     for (const merge of this.world.step(deltaTime)) {
       this.score += merge.points;
-      const color = this.POTION_COLORS[Math.min(merge.type, MAX_TYPE)];
+      const color = ornamentColor(Math.min(merge.type, MAX_TYPE));
       this.rings.push({ x: merge.x, y: merge.y, color, age: 0 });
     }
 
@@ -328,9 +330,11 @@ export class PotionDropComponent implements OnInit, OnDestroy {
   }
 
   private render() {
-    // Clear canvas
-    this.ctx.fillStyle = '#f0f0f0';
-    this.ctx.fillRect(0, 0, this.CANVAS_SIZE, this.CANVAS_SIZE + this.CANVAS_UI_HEIGHT);
+    // A snowy night behind everything
+    const height = this.CANVAS_SIZE + this.CANVAS_UI_HEIGHT;
+    drawSky(this.ctx, this.CANVAS_SIZE, height);
+    this.snow.draw(this.ctx);
+    drawGarland(this.ctx, this.CANVAS_SIZE, this.time);
 
     switch (this.currentState) {
       case GameState.MENU:
@@ -352,24 +356,19 @@ export class PotionDropComponent implements OnInit, OnDestroy {
   }
 
   private renderMenu() {
-    this.ctx.fillStyle = '#333';
-    this.ctx.font = 'bold 32px Arial';
-    this.ctx.textAlign = 'center';
-    this.ctx.fillText('Potion Drop', this.CANVAS_SIZE / 2, 80);
+    const ctx = this.ctx;
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 34px Arial';
+    ctx.textAlign = 'center';
+    ctx.fillText('Potion Drop', this.CANVAS_SIZE / 2, 78);
+    ctx.font = 'italic 18px Arial';
+    ctx.fillStyle = '#ffd86b';
+    ctx.fillText('Holiday Edition', this.CANVAS_SIZE / 2, 104);
+    ctx.font = '15px Arial';
+    ctx.fillStyle = '#d9e6ff';
+    ctx.fillText('Drop ornaments and merge matching ones!', this.CANVAS_SIZE / 2, 130);
 
-    this.ctx.font = '18px Arial';
-    this.ctx.fillStyle = '#666';
-    this.ctx.fillText('Drop potions and watch them merge!', this.CANVAS_SIZE / 2, 125);
-
-    this.drawButton(
-      'Play Game',
-      this.MENU_PLAY_BUTTON.x,
-      this.MENU_PLAY_BUTTON.y,
-      this.MENU_PLAY_BUTTON.width,
-      this.MENU_PLAY_BUTTON.height,
-      '#4CAF50',
-      '#45a049'
-    );
+    this.drawButton('Play Game', this.MENU_PLAY_BUTTON.x, this.MENU_PLAY_BUTTON.y, this.MENU_PLAY_BUTTON.width, this.MENU_PLAY_BUTTON.height, '#4CAF50', '');
     this.drawButton(
       'Leaderboard',
       this.MENU_LEADERBOARD_BUTTON.x,
@@ -377,33 +376,32 @@ export class PotionDropComponent implements OnInit, OnDestroy {
       this.MENU_LEADERBOARD_BUTTON.width,
       this.MENU_LEADERBOARD_BUTTON.height,
       '#FF9800',
-      '#F57C00'
+      '',
     );
+
+    // A row of ornaments along the bottom, every size.
+    drawSnowbank(ctx, this.CANVAS_SIZE, this.containerBottom, this.CANVAS_UI_HEIGHT);
+    let x = 22;
+    for (let type = 0; type < 7; type++) {
+      const r = POTION_RADII[type];
+      drawOrnament(ctx, x + r, this.containerBottom - r + 6, r, type, Math.sin(this.time / 900 + type) * 0.15, 1);
+      x += r * 2 + 6;
+    }
   }
 
-  private renderGame() {
-    this.ctx.fillRect(0, 0, this.CANVAS_SIZE, this.CANVAS_SIZE + this.CANVAS_UI_HEIGHT);
 
-    // Draw cauldron container
+  private renderGame() {
+    // Draw the glass case
     this.drawCauldron();
 
     // Draw potions
     for (const potion of this.world.all()) {
       const { position, angle, circleRadius } = potion.body;
-      this.drawPotion(position.x, position.y, circleRadius ?? this.POTION_RADII[potion.type], potion.type, angle, 1);
+      drawOrnament(this.ctx, position.x, position.y, circleRadius ?? this.POTION_RADII[potion.type], potion.type, angle, 1);
     }
 
-    // Merge rings
-    for (const ring of this.rings) {
-      const t = ring.age / 450;
-      this.ctx.strokeStyle = ring.color;
-      this.ctx.globalAlpha = 1 - t;
-      this.ctx.lineWidth = 3;
-      this.ctx.beginPath();
-      this.ctx.arc(ring.x, ring.y, 10 + t * 40, 0, Math.PI * 2);
-      this.ctx.stroke();
-    }
-    this.ctx.globalAlpha = 1;
+    // Sparkles where ornaments merged
+    for (const ring of this.rings) drawSparkles(this.ctx, ring.x, ring.y, ring.color, ring.age / 450);
 
     // The potion about to drop, with a guide line showing where it will fall
     if (this.currentState === GameState.PLAYING) {
@@ -413,7 +411,7 @@ export class PotionDropComponent implements OnInit, OnDestroy {
         containerX + potionRadius,
         Math.min(containerX + this.CONTAINER_WIDTH - potionRadius, this.mouseX),
       );
-      this.ctx.strokeStyle = 'rgba(52, 73, 94, 0.25)';
+      this.ctx.strokeStyle = 'rgba(255, 255, 255, 0.3)';
       this.ctx.lineWidth = 2;
       this.ctx.setLineDash([4, 6]);
       this.ctx.beginPath();
@@ -422,7 +420,7 @@ export class PotionDropComponent implements OnInit, OnDestroy {
       this.ctx.stroke();
       this.ctx.setLineDash([]);
       const ready = Date.now() - this.lastDropTime >= this.DROP_COOLDOWN;
-      this.drawPotion(constrainedX, this.DROP_Y, potionRadius, this.nextPotionType, 0, ready ? 0.9 : 0.4);
+      drawOrnament(this.ctx, constrainedX, this.DROP_Y, potionRadius, this.nextPotionType, 0, ready ? 1 : 0.45);
     }
 
     // Draw game over warning timer
@@ -432,8 +430,10 @@ export class PotionDropComponent implements OnInit, OnDestroy {
       const remainingTime = Math.max(0, Math.ceil((4000 - timeSinceWarning) / 1000));
 
       // Draw warning background
-      this.ctx.fillStyle = 'rgba(255, 0, 0, 0.8)';
-      this.ctx.fillRect(this.CANVAS_SIZE / 2 - 50, this.CANVAS_SIZE / 2 - 30, 100, 60);
+      this.ctx.fillStyle = 'rgba(200, 16, 46, 0.88)';
+      this.ctx.beginPath();
+      this.ctx.roundRect(this.CANVAS_SIZE / 2 - 50, this.CANVAS_SIZE / 2 - 30, 100, 60, 12);
+      this.ctx.fill();
 
       // Draw timer text
       this.ctx.fillStyle = '#FFFFFF';
@@ -446,10 +446,11 @@ export class PotionDropComponent implements OnInit, OnDestroy {
       this.ctx.fillText('GAME OVER', this.CANVAS_SIZE / 2, this.CANVAS_SIZE / 2 - 10);
     }
 
-    // Draw next potion preview
-    this.drawPotion(70, this.CANVAS_SIZE + 65, this.POTION_RADII[this.afterNextType] * 0.6, this.afterNextType, 0, 1);
+    // The snowbank with the next ornament and the score
+    drawSnowbank(this.ctx, this.CANVAS_SIZE, this.containerBottom + 4, this.CANVAS_UI_HEIGHT);
+    drawOrnament(this.ctx, 70, this.CANVAS_SIZE + 66, this.POTION_RADII[this.afterNextType] * 0.6, this.afterNextType, 0, 1);
 
-    this.ctx.fillStyle = '#333';
+    this.ctx.fillStyle = '#1b3358';
     this.ctx.font = '16px Arial';
     this.ctx.textAlign = 'left';
     this.ctx.fillText('Next:', 20, this.CANVAS_SIZE + 70);
@@ -463,7 +464,7 @@ export class PotionDropComponent implements OnInit, OnDestroy {
     this.renderGame();
 
     // Overlay
-    this.ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
+    this.ctx.fillStyle = 'rgba(10, 22, 48, 0.78)';
     this.ctx.fillRect(0, 0, this.CANVAS_SIZE, this.CANVAS_SIZE + this.CANVAS_UI_HEIGHT);
 
     this.ctx.fillStyle = '#fff';
@@ -496,7 +497,7 @@ export class PotionDropComponent implements OnInit, OnDestroy {
 
   private renderLeaderboard() {
     // Similar to Number Crunch leaderboard rendering
-    this.ctx.fillStyle = '#333';
+    this.ctx.fillStyle = '#ffffff';
     this.ctx.font = 'bold 24px Arial';
     this.ctx.textAlign = 'center';
     this.ctx.fillText('Leaderboard', this.CANVAS_SIZE / 2, 50);
@@ -514,13 +515,13 @@ export class PotionDropComponent implements OnInit, OnDestroy {
 
   private renderLeaderboardNameInput() {
     // Similar to Number Crunch name input
-    this.ctx.fillStyle = '#333';
+    this.ctx.fillStyle = '#ffffff';
     this.ctx.font = 'bold 24px Arial';
     this.ctx.textAlign = 'center';
     this.ctx.fillText('Enter Your Name', this.CANVAS_SIZE / 2, 80);
 
     // Input field background
-    this.ctx.fillStyle = '#f5f5f5';
+    this.ctx.fillStyle = '#ffffff';
     this.ctx.fillRect(50, 240, this.CANVAS_SIZE - 100, 40);
     this.ctx.strokeStyle = this.isLeaderboardInputFocused ? '#2196F3' : '#ccc';
     this.ctx.lineWidth = this.isLeaderboardInputFocused ? 2 : 1;
@@ -560,86 +561,21 @@ export class PotionDropComponent implements OnInit, OnDestroy {
     width: number,
     height: number,
     color: string,
-    hoverColor: string
+    _hoverColor: string,
   ) {
-    // Similar button drawing as Number Crunch
-    this.ctx.fillStyle = color;
-    this.ctx.fillRect(x - width / 2, y - height / 2, width, height);
-
-    this.ctx.fillStyle = '#fff';
-    this.ctx.font = '16px Arial';
-    this.ctx.textAlign = 'center';
-    this.ctx.fillText(text, x, y + 5);
+    // Holiday colours: green for go, gold for the leaderboard, red for back or cancel.
+    const festive: Record<string, string> = { '#4CAF50': '#1e8f4e', '#FF9800': '#c9962b', '#f44336': '#c8102e' };
+    drawFestiveButton(this.ctx, text, x, y, width, height, festive[color] ?? color);
   }
+
 
   private drawCauldron() {
-    const containerWidth = 320;
-    const containerX = (this.CANVAS_SIZE - containerWidth) / 2;
-    const containerY = 70; // Start just below drop area
-    const containerHeight = this.containerBottom - containerY; // Height to reach container bottom
-
-    // Draw container background
-    this.ctx.fillStyle = 'rgba(44, 62, 80, 0.1)';
-    this.ctx.fillRect(containerX, containerY, containerWidth, containerHeight);
-
-    // Draw container border
-    this.ctx.strokeStyle = '#34495e';
-    this.ctx.lineWidth = 3;
-    this.ctx.strokeRect(containerX, containerY, containerWidth, containerHeight);
-
-    // Draw container rim/shadow effect
-    this.ctx.strokeStyle = '#2c3e50';
-    this.ctx.lineWidth = 1;
-    this.ctx.strokeRect(containerX + 2, containerY + 2, containerWidth - 4, containerHeight - 4);
-
-    // The danger line: potions that settle above it end the game.
-    this.ctx.strokeStyle = this.gameOverWarningStartTime ? 'rgba(231, 76, 60, 0.9)' : 'rgba(231, 76, 60, 0.35)';
-    this.ctx.lineWidth = 2;
-    this.ctx.setLineDash([8, 6]);
-    this.ctx.beginPath();
-    this.ctx.moveTo(containerX, containerY);
-    this.ctx.lineTo(containerX + containerWidth, containerY);
-    this.ctx.stroke();
-    this.ctx.setLineDash([]);
+    const left = (this.CANVAS_SIZE - this.CONTAINER_WIDTH) / 2;
+    drawCase(this.ctx, left, this.CONTAINER_TOP, this.CONTAINER_WIDTH, this.containerBottom, this.gameOverWarningStartTime > 0, this.time);
   }
 
-  /**
-   * A round potion: coloured liquid, a shine, and a cork that turns with the potion so you can
-   * see it roll.
-   */
-  private drawPotion(x: number, y: number, radius: number, type: number, angle: number, alpha: number) {
-    const ctx = this.ctx;
-    const color = this.POTION_COLORS[type];
-    ctx.save();
-    ctx.globalAlpha = alpha;
-    ctx.translate(x, y);
-    ctx.rotate(angle);
-    // Cork
-    ctx.fillStyle = '#a5743f';
-    ctx.fillRect(-radius * 0.22, -radius * 1.12, radius * 0.44, radius * 0.3);
-    // Bottle
-    const gradient = ctx.createRadialGradient(-radius * 0.35, -radius * 0.35, radius * 0.1, 0, 0, radius);
-    gradient.addColorStop(0, '#ffffff');
-    gradient.addColorStop(0.25, color);
-    gradient.addColorStop(1, color);
-    ctx.fillStyle = gradient;
-    ctx.beginPath();
-    ctx.arc(0, 0, radius, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(0, 0, 0, 0.35)';
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
-    // Size number, so similar colours are easy to tell apart
-    if (radius > 16) {
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
-      ctx.font = `bold ${Math.round(radius * 0.6)}px Arial`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(String(type + 1), 0, radius * 0.05);
-      ctx.textBaseline = 'alphabetic';
-    }
-    ctx.restore();
-  }
+
+
 
   private isClickInButton(
     clickX: number,

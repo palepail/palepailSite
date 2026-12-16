@@ -19,6 +19,13 @@
   font-size: 2.5rem;
 }
 
+.edition {
+  display: block;
+  font-size: 1.1rem;
+  font-weight: 600;
+  color: #c8102e;
+}
+
 .game-description {
   color: #5a6c7d;
   font-size: 1.2rem;
@@ -33,7 +40,10 @@
 }
 
 .game-board {
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  background: linear-gradient(160deg, #0a1630 0%, #1f3b6a 100%);
+  border: 3px solid #c8102e;
+  outline: 3px dashed #1e8f4e;
+  outline-offset: -9px;
   border-radius: 15px;
   padding: 2rem;
   box-shadow: 0 8px 25px rgba(0, 0, 0, 0.15);
