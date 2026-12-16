@@ -8,6 +8,7 @@ import {
   claim,
   enemyTurn,
   finishFight,
+  dropWeights,
   newRun,
   nextArea,
   playerTurn,
@@ -161,6 +162,13 @@ describe('run', () => {
 
     const arcane = runWith([enemy(1, 100), enemy(2, 100)], 'arcane', { mana: 12 });
     expect(useAbility(arcane).hits.map((h) => h.damage)).toEqual([14, 14]);
+  });
+
+  it('each character’s element drops a little more often, and lenses add more', () => {
+    const state = runWith([], 'fire');
+    expect(dropWeights(state)).toEqual({ fire: 1.2, frost: 1, venom: 1, arcane: 1 });
+    state.relics.push('fireLens', 'venomLens');
+    expect(dropWeights(state)).toEqual({ fire: 1.7, frost: 1, venom: 1.5, arcane: 1 });
   });
 
   it('Second Wind saves you once', () => {

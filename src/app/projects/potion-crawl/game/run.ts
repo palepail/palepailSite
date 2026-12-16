@@ -1,4 +1,4 @@
-import { POTION_KINDS, Special, Step, emptyCounts } from './board';
+import { DropWeights, POTION_KINDS, Special, Step, emptyCounts } from './board';
 import {
   AREAS,
   CHARACTERS,
@@ -219,6 +219,28 @@ export function affinity(state: RunState, enemy: Enemy, element: Element): { mul
   if (enemy.weak.includes(element)) return { multiplier: has(state, 'prism') ? 2 : WEAK, kind: 'weak' };
   if (enemy.resist.includes(element)) return { multiplier: RESIST, kind: 'resist' };
   return { multiplier: 1 };
+}
+
+/** Each character's own element drops this much more often. */
+export const SIGNATURE_DROP_BONUS = 0.2;
+/** A lens relic makes its element drop this much more often. */
+export const LENS_DROP_BONUS = 0.5;
+
+const LENSES: Record<Element, RelicId> = {
+  fire: 'fireLens',
+  frost: 'frostLens',
+  venom: 'venomLens',
+  arcane: 'arcaneLens',
+};
+
+/** How often each potion drops onto the board: the character's element and lenses raise it. */
+export function dropWeights(state: RunState): DropWeights {
+  const weights: DropWeights = {};
+  for (const element of Object.keys(LENSES) as Element[]) {
+    weights[element] =
+      1 + (state.character === element ? SIGNATURE_DROP_BONUS : 0) + (has(state, LENSES[element]) ? LENS_DROP_BONUS : 0);
+  }
+  return weights;
 }
 
 /** Frost potions needed to freeze the target: fewer for the Cryomancer. */

@@ -176,6 +176,24 @@ describe('Board', () => {
     expect(cascades).toBeGreaterThan(0);
   });
 
+  it('drops favoured potions more often', () => {
+    const share = (weights: Record<string, number>) => {
+      let fire = 0;
+      let total = 0;
+      for (let seed = 1; seed <= 60; seed++) {
+        const tiles = new Board(7, 7, createRng(seed), weights).tiles();
+        fire += tiles.filter((t) => t.tile.kind === 'fire').length;
+        total += tiles.length;
+      }
+      return fire / total;
+    };
+    const even = share({});
+    const favoured = share({ fire: 2 });
+    expect(even).toBeGreaterThan(0.12);
+    expect(even).toBeLessThan(0.21);
+    expect(favoured).toBeGreaterThan(even * 1.4);
+  });
+
   it('turns potions into sludge and keeps a move available', () => {
     const board = new Board(7, 7, createRng(3));
     const changed = board.addSludge(5);

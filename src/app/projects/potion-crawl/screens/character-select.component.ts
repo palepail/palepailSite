@@ -8,7 +8,7 @@ import { CHARACTERS, Character, ELEMENTS, Element, POTIONS } from '../game/conte
   styleUrls: ['./screens.css', './character-select.component.css'],
   template: `
     <h2>Choose your alchemist</h2>
-    <p class="muted">Each one masters an element. Enemies are weak to some elements and resist others.</p>
+    <p class="muted">Each one masters an element, whose potions turn up a little more often. Enemies are weak to some elements and resist others.</p>
     <div class="characters">
       @for (character of characters; track character.element) {
         <button type="button" class="card character" (click)="picked.emit(character.element)">

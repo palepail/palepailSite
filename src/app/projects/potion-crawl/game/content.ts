@@ -171,7 +171,11 @@ export type RelicId =
   | 'philosophersStone'
   | 'deepFlask'
   | 'luckyCoin'
-  | 'prism';
+  | 'prism'
+  | 'fireLens'
+  | 'frostLens'
+  | 'venomLens'
+  | 'arcaneLens';
 
 export interface Relic {
   id: RelicId;
@@ -196,6 +200,10 @@ export const RELICS: Record<RelicId, Relic> = {
   deepFlask: { id: 'deepFlask', name: 'Deep Flask', icon: '🧪', description: 'Healing potions heal +1.' },
   luckyCoin: { id: 'luckyCoin', name: 'Lucky Coin', icon: '🪙', description: 'Gain 50% more gold.' },
   prism: { id: 'prism', name: 'Split Prism', icon: '🌈', description: 'Hitting a weakness deals double damage instead of +50%.' },
+  fireLens: { id: 'fireLens', name: 'Ember Lens', icon: '🏮', description: 'Fire potions drop 50% more often.' },
+  frostLens: { id: 'frostLens', name: 'Frost Lens', icon: '🧊', description: 'Frost potions drop 50% more often.' },
+  venomLens: { id: 'venomLens', name: 'Venom Lens', icon: '🌿', description: 'Venom potions drop 50% more often.' },
+  arcaneLens: { id: 'arcaneLens', name: 'Arcane Lens', icon: '✨', description: 'Arcane potions drop 50% more often.' },
 };
 
 // --- Shops -------------------------------------------------------------------------------------

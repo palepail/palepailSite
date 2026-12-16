@@ -1,4 +1,4 @@
-import { Rng, randomInt, shuffled } from './rng';
+import { Rng, shuffled } from './rng';
 
 /** The six potions. Each does something different in battle (see run.ts). */
 export const POTION_KINDS = ['fire', 'frost', 'venom', 'heal', 'ward', 'arcane'] as const;
@@ -65,6 +65,9 @@ export type SwapResult =
   | { valid: false }
   | { valid: true; steps: Step[]; reshuffle: Move[] | null };
 
+/** How likely each potion is to drop in, relative to the others. Missing kinds count as 1. */
+export type DropWeights = Partial<Record<PotionKind, number>>;
+
 export function emptyCounts(): KindCounts {
   return { fire: 0, frost: 0, venom: 0, heal: 0, ward: 0, arcane: 0 };
 }
@@ -79,6 +82,7 @@ export class Board {
     readonly rows: number,
     readonly cols: number,
     private readonly rng: Rng,
+    private readonly weights: DropWeights = {},
   ) {
     this.grid = Array.from({ length: rows }, () => Array<Tile | null>(cols).fill(null));
     this.fillWithoutMatches();
@@ -191,7 +195,10 @@ export class Board {
   // --- Internals -----------------------------------------------------------------------------
 
   private newPotion(): Tile {
-    return { id: this.nextId++, kind: POTION_KINDS[randomInt(this.rng, POTION_KINDS.length)], special: 'none' };
+    const total = POTION_KINDS.reduce((sum, kind) => sum + (this.weights[kind] ?? 1), 0);
+    let roll = this.rng() * total;
+    const kind = POTION_KINDS.find((k) => (roll -= this.weights[k] ?? 1) < 0) ?? POTION_KINDS[POTION_KINDS.length - 1];
+    return { id: this.nextId++, kind, special: 'none' };
   }
 
   private fillWithoutMatches(): void {

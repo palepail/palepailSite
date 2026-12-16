@@ -41,6 +41,7 @@ import {
   playerTurn,
   potionDamage,
   frostThreshold,
+  dropWeights,
   resolveEvent,
   rest,
   shopStock,
@@ -399,7 +400,7 @@ export class PotionCrawlComponent implements AfterViewInit, OnDestroy {
     if (!run) return;
     this.fightKind = kind;
     startFight(run, kind, this.rng);
-    this.board = new Board(BOARD_SIZE, BOARD_SIZE, this.rng);
+    this.board = new Board(BOARD_SIZE, BOARD_SIZE, this.rng, dropWeights(run));
     this.phase.set('battle');
     this.refresh();
     const enemies = run.enemies;
