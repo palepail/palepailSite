@@ -11,7 +11,7 @@ import {
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { GameAudio, Track } from './game/audio';
-import { Board, Cell } from './game/board';
+import { Board, Cell, PotionKind } from './game/board';
 import { BoardRenderer } from './game/board-renderer';
 import { AREAS, CHARACTERS, Element, GameEvent, POTIONS, RELICS, Relic } from './game/content';
 import { MapNode } from './game/map';
@@ -225,7 +225,7 @@ export class PotionCrawlComponent implements AfterViewInit, OnDestroy {
     this.phase.set('select');
   }
 
-  pick(element: Element): void {
+  pick(element: PotionKind): void {
     this.audio.click();
     this.rng = createRng(Date.now());
     this.run = newRun(element, this.rng);
@@ -372,6 +372,7 @@ export class PotionCrawlComponent implements AfterViewInit, OnDestroy {
     this.renderer?.shake(0.15);
     this.showHits(result.hits);
     for (const { uid, amount } of result.poisoned) this.float(uid, `☠ +${amount}`, 'poison');
+    if (result.healed) this.float(0, `+${result.healed} HP`, 'heal');
     if (result.delayed) for (const enemy of alive(run)) this.float(enemy.uid, `❄ +${result.delayed} turns`, 'info');
     this.say(`You cast ${name}!`);
     this.refresh();
@@ -501,6 +502,11 @@ export class PotionCrawlComponent implements AfterViewInit, OnDestroy {
           this.float(0, `-${event.damage}`, 'damage');
         }
         if (event.blocked) this.float(0, `🛡 ${event.blocked} blocked`, 'shield');
+        if (event.reflected) {
+          this.audio.reflect();
+          this.float(event.uid, `↩ -${event.reflected}`, 'damage');
+          if (enemy && enemy.hp <= 0) this.say(`${enemy.name} is defeated by its own blow!`);
+        }
         this.say(
           `${enemy?.name} attacks for ${event.damage + event.blocked}` +
             (event.blocked ? ` (${event.blocked} blocked)` : '') +

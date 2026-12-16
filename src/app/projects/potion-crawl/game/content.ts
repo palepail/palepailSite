@@ -29,8 +29,9 @@ export const POTIONS: Record<PotionKind, PotionInfo> = {
 
 // --- Characters --------------------------------------------------------------------------------
 
+/** Each character specializes in one kind of potion: the four elements, healing or shields. */
 export interface Character {
-  element: Element;
+  kind: PotionKind;
   name: string;
   title: string;
   icon: string;
@@ -40,9 +41,9 @@ export interface Character {
   ability: { name: string; description: string };
 }
 
-export const CHARACTERS: Record<Element, Character> = {
+export const CHARACTERS: Record<PotionKind, Character> = {
   fire: {
-    element: 'fire',
+    kind: 'fire',
     name: 'Ember',
     title: 'Pyromancer',
     icon: '🧙‍♀️',
@@ -51,7 +52,7 @@ export const CHARACTERS: Record<Element, Character> = {
     ability: { name: 'Fireball', description: 'Huge fire damage to your target, ignoring armor.' },
   },
   frost: {
-    element: 'frost',
+    kind: 'frost',
     name: 'Rime',
     title: 'Cryomancer',
     icon: '🧝',
@@ -60,7 +61,7 @@ export const CHARACTERS: Record<Element, Character> = {
     ability: { name: 'Blizzard', description: 'Frost damage to every enemy and delays all their attacks 2 turns.' },
   },
   venom: {
-    element: 'venom',
+    kind: 'venom',
     name: 'Thorn',
     title: 'Venomancer',
     icon: '🧌',
@@ -69,7 +70,7 @@ export const CHARACTERS: Record<Element, Character> = {
     ability: { name: 'Plague', description: 'Heavily poisons every enemy.' },
   },
   arcane: {
-    element: 'arcane',
+    kind: 'arcane',
     name: 'Vex',
     title: 'Arcanist',
     icon: '🧙',
@@ -77,7 +78,31 @@ export const CHARACTERS: Record<Element, Character> = {
     perks: ['Arcane deals 3 damage instead of 2.', 'Charges the special ability twice as fast.'],
     ability: { name: 'Arcane Storm', description: 'Arcane damage to every enemy.' },
   },
+  heal: {
+    kind: 'heal',
+    name: 'Sage',
+    title: 'Apothecary',
+    icon: '🧝‍♀️',
+    hp: 50,
+    perks: ['Healing potions heal 4 instead of 2.', 'Healing past full HP becomes shield.'],
+    ability: { name: 'Lifebloom', description: 'Heals you a lot, and hits every enemy for half as much.' },
+  },
+  ward: {
+    kind: 'ward',
+    name: 'Bastion',
+    title: 'Warden',
+    icon: '💂',
+    hp: 56,
+    perks: [
+      'Ward potions give 3 shield instead of 2. Starts every fight with 10 shield.',
+      'Half the damage your shield blocks is reflected back at the attacker.',
+    ],
+    ability: { name: 'Shield Bash', description: 'Hits your target for your shield plus a bonus, using up half the shield.' },
+  },
 };
+
+/** The order characters appear on the select screen. */
+export const CHARACTER_ORDER: PotionKind[] = ['fire', 'frost', 'venom', 'arcane', 'heal', 'ward'];
 
 // --- Enemies -----------------------------------------------------------------------------------
 

@@ -1,42 +1,141 @@
-import { ChangeDetectionStrategy, Component, output } from '@angular/core';
-import { CHARACTERS, Character, ELEMENTS, Element, POTIONS } from '../game/content';
+import { NgTemplateOutlet } from '@angular/common';
+import { ChangeDetectionStrategy, Component, OnDestroy, output, signal } from '@angular/core';
+import { PotionKind } from '../game/board';
+import { CHARACTERS, CHARACTER_ORDER, Character, POTIONS } from '../game/content';
 
-/** Pick one of the four alchemists, one per element. */
+const LONG_PRESS_MS = 450;
+
+/**
+ * Pick one of the alchemists. Each card is compact; hovering one (or focusing it with the
+ * keyboard) shows its full details beside the grid. On touch screens, a long press opens the
+ * details as their own screen, with a button to choose that character.
+ */
 @Component({
   selector: 'app-crawl-character-select',
+  imports: [NgTemplateOutlet],
   changeDetection: ChangeDetectionStrategy.Eager,
   styleUrls: ['./screens.css', './character-select.component.css'],
   template: `
-    <h2>Choose your alchemist</h2>
-    <p class="muted">Each one masters an element, whose potions turn up a little more often. Enemies are weak to some elements and resist others.</p>
-    <div class="characters">
-      @for (character of characters; track character.element) {
-        <button type="button" class="card character" (click)="picked.emit(character.element)">
-          <span class="card-name"><span aria-hidden="true">{{ character.icon }}</span> {{ character.name }}</span>
-          <span class="element">
-            <span [style.color]="color(character.element)">{{ icon(character.element) }} {{ character.title }}</span>
-            · <span class="hp">❤ {{ character.hp }} HP</span>
-          </span>
-          <ul>
-            @for (perk of character.perks; track perk) {
-              <li>{{ perk }}</li>
-            }
-          </ul>
-          <span class="ability"><strong>{{ character.ability.name }}:</strong> {{ character.ability.description }}</span>
-        </button>
-      }
-    </div>
+    <ng-template #info let-c>
+      <div class="info">
+        <span class="info-name"><span aria-hidden="true">{{ c.icon }}</span> {{ c.name }}</span>
+        <span class="info-title">
+          <span [style.color]="color(c.kind)">{{ icon(c.kind) }} {{ c.title }}</span>
+          · <span class="hp">❤ {{ c.hp }} HP</span>
+        </span>
+        <ul>
+          @for (perk of c.perks; track perk) {
+            <li>{{ perk }}</li>
+          }
+          <li>{{ potionName(c.kind) }} potions turn up a little more often.</li>
+        </ul>
+        <p class="ability"><strong>{{ c.ability.name }}:</strong> {{ c.ability.description }}</p>
+      </div>
+    </ng-template>
+
+    @if (details(); as kind) {
+      <!-- The details screen, opened by a long press. -->
+      <div class="details">
+        <ng-container *ngTemplateOutlet="info; context: { $implicit: character(kind) }" />
+        <div class="details-actions">
+          <button type="button" class="primary" (click)="picked.emit(kind)">Choose {{ character(kind).name }}</button>
+          <button type="button" class="back" (click)="details.set(null)">Back</button>
+        </div>
+      </div>
+    } @else {
+      <h2>Choose your alchemist</h2>
+      <p class="muted">Hover over a character, or press and hold, to see what they do. Click or tap to choose.</p>
+      <div class="layout">
+        <div class="grid" role="list">
+          @for (c of characters; track c.kind) {
+            <button
+              type="button"
+              role="listitem"
+              class="card pick"
+              [class.focused]="focused() === c.kind"
+              [attr.aria-label]="c.name + ' the ' + c.title"
+              (pointerenter)="hover(c.kind, $event)"
+              (focus)="focused.set(c.kind)"
+              (pointerdown)="pressStart(c.kind, $event)"
+              (pointerup)="pressEnd()"
+              (pointercancel)="pressEnd()"
+              (pointerleave)="pressEnd()"
+              (contextmenu)="$event.preventDefault(); openDetails(c.kind)"
+              (click)="choose(c.kind)"
+            >
+              <span class="card-icon" aria-hidden="true">{{ c.icon }}</span>
+              <span class="card-name">{{ c.name }}</span>
+              <span class="pick-title" [style.color]="color(c.kind)">{{ c.title }}</span>
+            </button>
+          }
+        </div>
+        <div class="preview" aria-live="polite">
+          <ng-container *ngTemplateOutlet="info; context: { $implicit: character(focused()) }" />
+        </div>
+      </div>
+    }
   `,
 })
-export class CharacterSelectComponent {
-  readonly picked = output<Element>();
-  readonly characters: Character[] = ELEMENTS.map((element) => CHARACTERS[element]);
+export class CharacterSelectComponent implements OnDestroy {
+  readonly picked = output<PotionKind>();
+  readonly characters: Character[] = CHARACTER_ORDER.map((kind) => CHARACTERS[kind]);
+  /** The character shown in the details pane beside the grid. */
+  readonly focused = signal<PotionKind>(CHARACTER_ORDER[0]);
+  /** The character whose details screen is open (after a long press). */
+  readonly details = signal<PotionKind | null>(null);
 
-  icon(element: Element): string {
-    return POTIONS[element].icon;
+  private pressTimer?: ReturnType<typeof setTimeout>;
+  private longPressed = false;
+
+  ngOnDestroy(): void {
+    clearTimeout(this.pressTimer);
   }
 
-  color(element: Element): string {
-    return POTIONS[element].color;
+  character(kind: PotionKind): Character {
+    return CHARACTERS[kind];
+  }
+
+  icon(kind: PotionKind): string {
+    return POTIONS[kind].icon;
+  }
+
+  color(kind: PotionKind): string {
+    return POTIONS[kind].color;
+  }
+
+  potionName(kind: PotionKind): string {
+    return POTIONS[kind].name;
+  }
+
+  hover(kind: PotionKind, event: PointerEvent): void {
+    if (event.pointerType === 'mouse') this.focused.set(kind);
+  }
+
+  /** Touch: holding a card opens its details instead of choosing it. */
+  pressStart(kind: PotionKind, event: PointerEvent): void {
+    this.longPressed = false;
+    if (event.pointerType === 'mouse') return;
+    clearTimeout(this.pressTimer);
+    this.pressTimer = setTimeout(() => this.openDetails(kind), LONG_PRESS_MS);
+  }
+
+  pressEnd(): void {
+    clearTimeout(this.pressTimer);
+  }
+
+  openDetails(kind: PotionKind): void {
+    clearTimeout(this.pressTimer);
+    this.longPressed = true;
+    this.focused.set(kind);
+    this.details.set(kind);
+  }
+
+  choose(kind: PotionKind): void {
+    // The click that ends a long press only closes it; it doesn't pick.
+    if (this.longPressed) {
+      this.longPressed = false;
+      return;
+    }
+    this.picked.emit(kind);
   }
 }

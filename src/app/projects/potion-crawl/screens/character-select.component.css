@@ -1,29 +1,61 @@
-.characters {
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
+  gap: 0.75rem;
+  margin-top: 0.4rem;
+  text-align: left;
+}
+
+.grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.5rem;
-  margin-top: 0.4rem;
+  gap: 0.45rem;
+  align-content: start;
 }
 
-.character {
-  padding: 0.55rem 0.6rem;
-  justify-content: flex-start;
-  text-align: left;
-  align-items: stretch;
+.pick {
+  padding: 0.5rem 0.3rem;
+  gap: 0.1rem;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: manipulation;
 }
 
-.character .card-name {
-  font-size: 1.05rem;
+.pick.focused {
+  border-color: #ffd47a;
 }
 
-.character .card-name,
-.element {
-  text-align: center;
-}
-
-.element {
+.pick-title {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  font-size: 0.72rem;
   font-weight: 700;
-  font-size: 0.82rem;
+}
+
+.preview {
+  padding: 0.75rem 0.9rem;
+  border: 1px solid #4b3a6e;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.info {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  text-align: left;
+}
+
+.info-name {
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: #ffd47a;
+}
+
+.info-title {
+  font-size: 0.85rem;
+  font-weight: 700;
 }
 
 .hp {
@@ -31,18 +63,61 @@
 }
 
 ul {
-  padding-left: 1rem;
-  font-size: 0.76rem;
+  padding-left: 1.1rem;
+  font-size: 0.82rem;
   color: #d9cff0;
 }
 
+li + li {
+  margin-top: 0.2rem;
+}
+
 .ability {
-  font-size: 0.76rem;
+  margin: 0;
+  font-size: 0.82rem;
   color: #c9b3ff;
 }
 
-@media (max-width: 480px) {
-  .characters {
+.details {
+  text-align: left;
+}
+
+.details-actions button {
+  white-space: nowrap;
+}
+
+.details-actions {
+  display: flex;
+  gap: 0.6rem;
+  justify-content: center;
+  margin-top: 1rem;
+}
+
+.back {
+  border: 1px solid #4b3a6e;
+  border-radius: 10px;
+  padding: 0.6rem 1.1rem;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+/* Narrow screens: no room beside the grid, so details open as their own screen (long press). */
+@media (max-width: 600px) {
+  .layout {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .preview {
+    display: none;
+  }
+
+  .pick-title {
+    font-size: 0.64rem;
   }
 }

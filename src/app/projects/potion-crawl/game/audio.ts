@@ -1,5 +1,4 @@
-import { Special, Step, TileKind } from './board';
-import { Element } from './content';
+import { PotionKind, Special, Step, TileKind } from './board';
 
 /**
  * Sound effects and music, all synthesized with the Web Audio API: no audio files to download.
@@ -321,6 +320,12 @@ export class GameAudio {
     this.noise({ dur: 0.18, gain: 0.25, filter: { type: 'lowpass', freq: 900 } });
   }
 
+  /** Damage bounced back off the Warden's shield. */
+  reflect(): void {
+    this.tone({ freq: 900, slideTo: 1800, type: 'triangle', dur: 0.15, gain: 0.08 });
+    this.tone({ at: 0.05, freq: 170, slideTo: 70, type: 'sine', dur: 0.14, gain: 0.25 });
+  }
+
   /** Shield absorbing a blow. */
   block(): void {
     this.tone({ freq: 1400, type: 'triangle', dur: 0.22, gain: 0.08 });
@@ -333,8 +338,8 @@ export class GameAudio {
   }
 
   /** Each character's special ability. */
-  ability(element: Element): void {
-    switch (element) {
+  ability(kind: PotionKind): void {
+    switch (kind) {
       case 'fire':
         this.noise({ dur: 0.45, gain: 0.25, filter: { type: 'bandpass', freq: 300, q: 1, to: 2500 } });
         setTimeout(() => this.blast(), 350);
@@ -354,6 +359,20 @@ export class GameAudio {
           this.tone({ at: i * 0.05, freq: 392 * 2 ** (semi / 12), type: 'triangle', dur: 0.3, gain: 0.08 }),
         );
         this.noise({ at: 0.35, dur: 0.6, gain: 0.06, filter: { type: 'highpass', freq: 5000 } });
+        break;
+      case 'heal':
+        // A warm rising chord.
+        [523, 659, 784, 988, 1175].forEach((f, i) =>
+          this.tone({ at: i * 0.07, freq: f, type: 'sine', dur: 0.9, gain: 0.08, attack: 0.08 }),
+        );
+        this.noise({ at: 0.2, dur: 0.7, gain: 0.04, attack: 0.2, filter: { type: 'highpass', freq: 6000 } });
+        break;
+      case 'ward':
+        // A heavy metal clang.
+        this.tone({ freq: 220, type: 'square', dur: 0.5, gain: 0.08, filter: { type: 'bandpass', freq: 1200, q: 2 } });
+        this.tone({ freq: 220 * 2.76, type: 'square', dur: 0.4, gain: 0.06, filter: { type: 'bandpass', freq: 1800, q: 3 } });
+        this.tone({ freq: 160, slideTo: 50, type: 'sine', dur: 0.35, gain: 0.5 });
+        this.noise({ dur: 0.15, gain: 0.3, filter: { type: 'lowpass', freq: 2500 } });
         break;
     }
   }

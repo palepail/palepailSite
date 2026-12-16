@@ -1,4 +1,4 @@
-import { DropWeights, POTION_KINDS, Special, Step, emptyCounts } from './board';
+import { DropWeights, POTION_KINDS, PotionKind, Special, Step, emptyCounts } from './board';
 import {
   AREAS,
   CHARACTERS,
@@ -34,7 +34,8 @@ export interface Enemy {
 }
 
 export interface RunState {
-  character: Element;
+  /** The character, by the potion they specialize in. */
+  character: PotionKind;
   /** Index into AREAS. */
   area: number;
   map: AreaMap;
@@ -89,11 +90,12 @@ export interface AbilityResult {
   hits: Hit[];
   poisoned: { uid: number; amount: number }[];
   delayed: number;
+  healed: number;
 }
 
 export type EnemyEvent =
   | { type: 'poison'; uid: number; damage: number; killed: boolean }
-  | { type: 'attack'; uid: number; damage: number; blocked: number; sludge: number }
+  | { type: 'attack'; uid: number; damage: number; blocked: number; sludge: number; reflected: number }
   | { type: 'secondWind'; hp: number };
 
 export type Reward =
@@ -121,7 +123,7 @@ const ATTACK_SCALE = [1, 1.5, 1.75];
 
 let nextUid = 1;
 
-export function newRun(character: Element, rng: Rng): RunState {
+export function newRun(character: PotionKind, rng: Rng): RunState {
   const hp = CHARACTERS[character].hp;
   return {
     character,
@@ -208,7 +210,7 @@ export function startFight(state: RunState, kind: FightKind, rng: Rng): void {
     };
   });
   state.targetUid = state.enemies[0].uid;
-  state.shield = state.character === 'frost' ? 8 : 0;
+  state.shield = state.character === 'ward' ? 10 : state.character === 'frost' ? 8 : 0;
   state.mana = state.chargedNextFight ? state.maxMana : 0;
   state.frostCharge = 0;
   state.chargedNextFight = false;
@@ -236,9 +238,10 @@ const LENSES: Record<Element, RelicId> = {
 /** How often each potion drops onto the board: the character's element and lenses raise it. */
 export function dropWeights(state: RunState): DropWeights {
   const weights: DropWeights = {};
-  for (const element of Object.keys(LENSES) as Element[]) {
-    weights[element] =
-      1 + (state.character === element ? SIGNATURE_DROP_BONUS : 0) + (has(state, LENSES[element]) ? LENS_DROP_BONUS : 0);
+  for (const kind of POTION_KINDS) {
+    const lens = LENSES[kind as Element];
+    weights[kind] =
+      1 + (state.character === kind ? SIGNATURE_DROP_BONUS : 0) + (lens && has(state, lens) ? LENS_DROP_BONUS : 0);
   }
   return weights;
 }
@@ -330,11 +333,15 @@ export function playerTurn(state: RunState, steps: Step[]): TurnResult {
   }
 
   const dealtTotal = result.hits.reduce((sum, hit) => sum + hit.damage, 0);
-  const healEach = 2 + (state.character === 'venom' ? 1 : 0) + (has(state, 'deepFlask') ? 1 : 0);
+  const healEach =
+    2 + (state.character === 'venom' ? 1 : 0) + (state.character === 'heal' ? 2 : 0) + (has(state, 'deepFlask') ? 1 : 0);
   const heal = Math.round(weighted.heal * healEach) + (has(state, 'vampiricVial') ? Math.floor(dealtTotal / 5) : 0);
   result.healed = Math.min(heal, state.maxHp - state.hp);
   state.hp += result.healed;
-  result.shielded = Math.round(weighted.ward * (has(state, 'bulwark') ? 3 : 2));
+  const wardEach = 2 + (has(state, 'bulwark') ? 1 : 0) + (state.character === 'ward' ? 1 : 0);
+  // The Apothecary's healing past full HP becomes shield.
+  const overheal = state.character === 'heal' ? heal - result.healed : 0;
+  result.shielded = Math.round(weighted.ward * wardEach) + overheal;
   state.shield += result.shielded;
   const charge = (state.character === 'arcane' ? 2 : 1) * (has(state, 'manaPrism') ? 1.5 : 1);
   result.mana = Math.min(Math.round(weighted.arcane * charge), state.maxMana - state.mana);
@@ -360,33 +367,33 @@ export function abilityReady(state: RunState): boolean {
   return state.mana >= state.maxMana && alive(state).length > 0;
 }
 
-/** The ability's base power: it grows with the area. */
+/** The ability's power: it grows with the area. Shield Bash also adds your current shield. */
 export function abilityPower(state: RunState): number {
-  const base = { fire: 26, frost: 9, venom: 9, arcane: 14 }[state.character];
-  const growth = { fire: 12, frost: 4, venom: 5, arcane: 6 }[state.character];
-  return Math.round((base + growth * state.area) * (has(state, 'philosophersStone') ? 1.5 : 1));
+  const base = { fire: 26, frost: 9, venom: 9, arcane: 14, heal: 18, ward: 8 }[state.character];
+  const growth = { fire: 12, frost: 4, venom: 5, arcane: 6, heal: 7, ward: 4 }[state.character];
+  const power = Math.round((base + growth * state.area) * (has(state, 'philosophersStone') ? 1.5 : 1));
+  return state.character === 'ward' ? power + state.shield : power;
 }
 
 /** Uses the character's special ability. It doesn't use up your turn. */
 export function useAbility(state: RunState): AbilityResult {
-  const result: AbilityResult = { hits: [], poisoned: [], delayed: 0 };
+  const result: AbilityResult = { hits: [], poisoned: [], delayed: 0, healed: 0 };
   if (!abilityReady(state)) return result;
   state.mana = 0;
   const power = abilityPower(state);
-  const element = state.character;
-  const strike = (enemy: Enemy, amount: number) => {
-    const { multiplier, kind } = affinity(state, enemy, element);
+  const strike = (enemy: Enemy, amount: number, element?: Element) => {
+    const { multiplier, kind } = element ? affinity(state, enemy, element) : { multiplier: 1, kind: undefined };
     dealDamage(result.hits, enemy, Math.round(amount * multiplier), kind);
   };
-  switch (element) {
+  switch (state.character) {
     case 'fire': {
       const enemy = target(state);
-      if (enemy) strike(enemy, power);
+      if (enemy) strike(enemy, power, 'fire');
       break;
     }
     case 'frost':
       for (const enemy of alive(state)) {
-        strike(enemy, power);
+        strike(enemy, power, 'frost');
         if (enemy.hp > 0) enemy.countdown += 2;
       }
       result.delayed = 2;
@@ -399,8 +406,19 @@ export function useAbility(state: RunState): AbilityResult {
       }
       break;
     case 'arcane':
-      for (const enemy of alive(state)) strike(enemy, power);
+      for (const enemy of alive(state)) strike(enemy, power, 'arcane');
       break;
+    case 'heal':
+      result.healed = Math.min(power, state.maxHp - state.hp);
+      state.hp += result.healed;
+      for (const enemy of alive(state)) strike(enemy, Math.round(power / 2));
+      break;
+    case 'ward': {
+      const enemy = target(state);
+      if (enemy) strike(enemy, power);
+      state.shield = Math.floor(state.shield / 2);
+      break;
+    }
   }
   if (!alive(state).some((e) => e.uid === state.targetUid)) state.targetUid = alive(state)[0]?.uid ?? 0;
   return result;
@@ -427,7 +445,10 @@ export function enemyTurn(state: RunState): EnemyEvent[] {
     const blocked = Math.min(state.shield, damage);
     state.shield -= blocked;
     state.hp -= damage - blocked;
-    events.push({ type: 'attack', uid: enemy.uid, damage: damage - blocked, blocked, sludge: enemy.sludge });
+    // The Warden's shield throws half of what it blocks back at the attacker.
+    const reflected = state.character === 'ward' ? Math.min(enemy.hp, Math.ceil(blocked / 2)) : 0;
+    enemy.hp -= reflected;
+    events.push({ type: 'attack', uid: enemy.uid, damage: damage - blocked, blocked, sludge: enemy.sludge, reflected });
     if (state.hp <= 0 && has(state, 'secondWind') && !state.secondWindUsed) {
       state.secondWindUsed = true;
       state.hp = Math.ceil(state.maxHp / 2);

@@ -1,5 +1,5 @@
-import { Step, emptyCounts } from './board';
-import { Element, EVENTS } from './content';
+import { PotionKind, Step, emptyCounts } from './board';
+import { EVENTS } from './content';
 import { reachable } from './map';
 import {
   Enemy,
@@ -53,7 +53,7 @@ function enemy(uid: number, hp: number, extra: Partial<Enemy> = {}): Enemy {
 }
 
 /** A run with the venom character (no damage perks) and the given enemies. */
-function runWith(enemies: Enemy[], character: Element = 'venom', overrides: Partial<RunState> = {}): RunState {
+function runWith(enemies: Enemy[], character: PotionKind = 'venom', overrides: Partial<RunState> = {}): RunState {
   const state = newRun(character, createRng(1));
   state.enemies = enemies;
   state.targetUid = enemies[0]?.uid ?? 0;
@@ -131,7 +131,7 @@ describe('run', () => {
   it('enemies count down, attack at 0, and shields block first', () => {
     const state = runWith([enemy(1, 50)], 'venom', { shield: 3 });
     expect(enemyTurn(state)).toEqual([]);
-    expect(enemyTurn(state)).toEqual([{ type: 'attack', uid: 1, damage: 2, blocked: 3, sludge: 0 }]);
+    expect(enemyTurn(state)).toEqual([{ type: 'attack', uid: 1, damage: 2, blocked: 3, sludge: 0, reflected: 0 }]);
     expect(state.hp).toBe(38);
     expect(state.enemies[0].countdown).toBe(2);
   });
@@ -166,9 +166,38 @@ describe('run', () => {
 
   it('each character’s element drops a little more often, and lenses add more', () => {
     const state = runWith([], 'fire');
-    expect(dropWeights(state)).toEqual({ fire: 1.2, frost: 1, venom: 1, arcane: 1 });
+    expect(dropWeights(state)).toEqual({ fire: 1.2, frost: 1, venom: 1, heal: 1, ward: 1, arcane: 1 });
     state.relics.push('fireLens', 'venomLens');
-    expect(dropWeights(state)).toEqual({ fire: 1.7, frost: 1, venom: 1.5, arcane: 1 });
+    expect(dropWeights(state)).toEqual({ fire: 1.7, frost: 1, venom: 1.5, heal: 1, ward: 1, arcane: 1 });
+    expect(dropWeights(runWith([], 'heal')).heal).toBe(1.2);
+  });
+
+  it('the Apothecary heals more, and overheal becomes shield', () => {
+    const state = runWith([enemy(1, 50)], 'heal', { hp: 45 });
+    const result = playerTurn(state, [step(1, { heal: 3 })]);
+    // 3 potions x 4 = 12 healing: 5 to full HP, 7 into shield.
+    expect(result.healed).toBe(5);
+    expect(state.shield).toBe(7);
+  });
+
+  it('Lifebloom heals and hits every enemy for half', () => {
+    const state = runWith([enemy(1, 100), enemy(2, 100)], 'heal', { hp: 10, mana: 12 });
+    const result = useAbility(state);
+    expect(result.healed).toBe(18);
+    expect(result.hits.map((h) => h.damage)).toEqual([9, 9]);
+  });
+
+  it('the Warden’s shield reflects half of what it blocks', () => {
+    const state = runWith([enemy(1, 50, { countdown: 1, attack: 8 })], 'ward', { shield: 6 });
+    const [attack] = enemyTurn(state);
+    expect(attack).toMatchObject({ type: 'attack', damage: 2, blocked: 6, reflected: 3 });
+    expect(state.enemies[0].hp).toBe(47);
+  });
+
+  it('Shield Bash hits for shield plus a bonus and spends half the shield', () => {
+    const state = runWith([enemy(1, 100)], 'ward', { shield: 10, mana: 12 });
+    expect(useAbility(state).hits[0].damage).toBe(18);
+    expect(state.shield).toBe(5);
   });
 
   it('Second Wind saves you once', () => {
