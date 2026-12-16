@@ -345,6 +345,7 @@
 .panel.wide {
   max-width: 34rem;
   width: 100%;
+  padding: 1rem 1.25rem;
 }
 
 .scene-icon {

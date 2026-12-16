@@ -37,8 +37,8 @@ const STYLES: Record<TileKind, ParticleStyle> = {
   arcane: { shape: 'star', colors: ['#ffffff', '#dccbff', '#b18cff'], count: 20, size: 0.95, life: [0.6, 1], speed: [1.6, 2.6], up: 0, lift: 0, drag: 1.6, swirl: 7, sway: 0, additive: true },
   // Hearts float gently up.
   heal: { shape: 'heart', colors: ['#ffe0ee', '#ff9cc9', '#ff6aa8'], count: 11, size: 1.05, life: [0.9, 1.3], speed: [0.3, 0.8], up: 1.2, lift: 0.4, drag: 1, swirl: 0, sway: 2, additive: false },
-  // Shield shards snap outward and hang.
-  ward: { shape: 'hex', colors: ['#fff6c8', '#ffd24a', '#f0a93c'], count: 14, size: 0.95, life: [0.5, 0.8], speed: [3, 4.2], up: 0, lift: 0, drag: 5.5, swirl: 0, sway: 0, additive: true },
+  // Silvery shield shards snap outward and hang.
+  ward: { shape: 'hex', colors: ['#ffffff', '#d6dce5', '#9aa5b4'], count: 14, size: 0.95, life: [0.5, 0.8], speed: [3, 4.2], up: 0, lift: 0, drag: 5.5, swirl: 0, sway: 0, additive: true },
   // Muck splatters and falls.
   sludge: { shape: 'glow', colors: ['#6b7a4e', '#46522f', '#2f3820'], count: 14, size: 0.8, life: [0.45, 0.75], speed: [1, 2.2], up: 1.2, lift: -8, drag: 0.4, swirl: 0, sway: 0, additive: false },
 };

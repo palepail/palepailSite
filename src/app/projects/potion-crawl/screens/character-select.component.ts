@@ -12,12 +12,11 @@ import { CHARACTERS, Character, ELEMENTS, Element, POTIONS } from '../game/conte
     <div class="characters">
       @for (character of characters; track character.element) {
         <button type="button" class="card character" (click)="picked.emit(character.element)">
-          <span class="card-icon" aria-hidden="true">{{ character.icon }}</span>
-          <span class="card-name">{{ character.name }}</span>
-          <span class="element" [style.color]="color(character.element)">
-            {{ icon(character.element) }} {{ character.title }}
+          <span class="card-name"><span aria-hidden="true">{{ character.icon }}</span> {{ character.name }}</span>
+          <span class="element">
+            <span [style.color]="color(character.element)">{{ icon(character.element) }} {{ character.title }}</span>
+            · <span class="hp">❤ {{ character.hp }} HP</span>
           </span>
-          <span class="hp">❤ {{ character.hp }} HP</span>
           <ul>
             @for (perk of character.perks; track perk) {
               <li>{{ perk }}</li>

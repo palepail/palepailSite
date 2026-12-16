@@ -117,8 +117,9 @@ export class BoardRenderer {
     this.cork = new THREE.MeshStandardMaterial({ color: 0x9a6a3c, roughness: 0.9 });
     this.glowTexture = this.makeGlowTexture();
     this.geometries = this.makeGeometries();
+    // A faint inner glow, enough to read the colours without washing them out.
     const liquid = (color: string) =>
-      new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.35, roughness: 0.25 });
+      new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.1, roughness: 0.3 });
     this.liquids = {
       fire: liquid(POTIONS.fire.color),
       frost: liquid(POTIONS.frost.color),
@@ -138,12 +139,12 @@ export class BoardRenderer {
         blending: THREE.AdditiveBlending,
       });
     this.glows = {
-      fire: glow(POTIONS.fire.color, 0.45),
-      frost: glow(POTIONS.frost.color, 0.45),
-      venom: glow(POTIONS.venom.color, 0.45),
-      heal: glow(POTIONS.heal.color, 0.45),
-      ward: glow(POTIONS.ward.color, 0.45),
-      arcane: glow(POTIONS.arcane.color, 0.45),
+      fire: glow(POTIONS.fire.color, 0.16),
+      frost: glow(POTIONS.frost.color, 0.16),
+      venom: glow(POTIONS.venom.color, 0.16),
+      heal: glow(POTIONS.heal.color, 0.16),
+      ward: glow(POTIONS.ward.color, 0.16),
+      arcane: glow(POTIONS.arcane.color, 0.16),
       sludge: glow('#20281a', 0.3),
     };
 
@@ -318,13 +319,38 @@ export class BoardRenderer {
       // Conical flask
       venom: [lathe([[0, -0.36], [0.35, -0.36], [0.38, -0.32], [0.14, 0.14], [0.11, 0.22], [0.11, 0.36], [0.14, 0.4]])],
       // Square bottle
-      heal: [new THREE.BoxGeometry(0.56, 0.5, 0.42).translate(0, -0.08, 0), neck],
+      // Heart
+      heal: [this.heartGeometry(), neck],
       // Crystal
       ward: [new THREE.OctahedronGeometry(0.36).scale(1, 1.05, 0.75).translate(0, -0.06, 0), neck],
       // Teardrop
       arcane: [lathe([[0, -0.38], [0.2, -0.35], [0.31, -0.22], [0.31, -0.05], [0.22, 0.12], [0.1, 0.27], [0.08, 0.36], [0.11, 0.4]])],
       sludge: [new THREE.IcosahedronGeometry(0.36, 1).scale(1.1, 0.85, 1)],
     };
+  }
+
+  /** A heart-shaped bottle body, point down, about the size of the other bottles. */
+  private heartGeometry(): THREE.BufferGeometry {
+    const heart = new THREE.Shape();
+    heart.moveTo(0, -10);
+    heart.bezierCurveTo(-2, -7, -11, -3, -11, 3);
+    heart.bezierCurveTo(-11, 8, -6, 10, -3, 10);
+    heart.bezierCurveTo(-1, 10, 0, 8.5, 0, 7);
+    heart.bezierCurveTo(0, 8.5, 1, 10, 3, 10);
+    heart.bezierCurveTo(6, 10, 11, 8, 11, 3);
+    heart.bezierCurveTo(11, -3, 2, -7, 0, -10);
+    const geometry = new THREE.ExtrudeGeometry(heart, {
+      depth: 6,
+      bevelEnabled: true,
+      bevelThickness: 2.5,
+      bevelSize: 2,
+      bevelSegments: 4,
+      curveSegments: 18,
+    });
+    geometry.center();
+    geometry.scale(0.031, 0.031, 0.031);
+    geometry.translate(0, -0.07, 0);
+    return geometry;
   }
 
   private addTile(tile: Tile, cell: Cell): PotionObject {
@@ -348,7 +374,7 @@ export class BoardRenderer {
       body.add(cork);
     }
     const glow = new THREE.Sprite(this.glows[tile.kind]);
-    glow.scale.setScalar(1.3);
+    glow.scale.setScalar(1.05);
     glow.position.z = -0.25;
     body.add(glow);
 

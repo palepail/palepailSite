@@ -23,8 +23,8 @@ export const POTIONS: Record<PotionKind, PotionInfo> = {
   frost: { kind: 'frost', name: 'Frost', icon: '❄️', shape: 'Tall vial', color: '#4fc8ff', effect: '1 damage each. A match of 3+ delays the target’s attack a turn.' },
   venom: { kind: 'venom', name: 'Venom', icon: '🐍', shape: 'Cone flask', color: '#7fdc4a', effect: 'Poisons your target 1 each: it loses that much HP per turn, 1 less each time.' },
   arcane: { kind: 'arcane', name: 'Arcane', icon: '🔮', shape: 'Teardrop', color: '#b18cff', effect: '2 damage each, and charges your special ability.' },
-  heal: { kind: 'heal', name: 'Healing', icon: '💗', shape: 'Square bottle', color: '#ff7ab8', effect: 'Heals you 2 each.' },
-  ward: { kind: 'ward', name: 'Ward', icon: '🛡️', shape: 'Crystal', color: '#ffd24a', effect: '2 shield each. Shield blocks enemy damage.' },
+  heal: { kind: 'heal', name: 'Healing', icon: '💗', shape: 'Heart bottle', color: '#ff7ab8', effect: 'Heals you 2 each.' },
+  ward: { kind: 'ward', name: 'Ward', icon: '🛡️', shape: 'Crystal', color: '#aeb7c4', effect: '2 shield each. Shield blocks enemy damage.' },
 };
 
 // --- Characters --------------------------------------------------------------------------------
