@@ -144,6 +144,21 @@ export class Effects {
     this.glow(center, '#fff6c0', 14);
   }
 
+  /** A straight laser between two points (used for Starburst Core's diagonals). */
+  beam(from: THREE.Vector3, to: THREE.Vector3, z: number): void {
+    const length = from.distanceTo(to) + 0.9;
+    const bar = new THREE.Mesh(
+      new THREE.PlaneGeometry(length, 0.42),
+      new THREE.MeshBasicMaterial({ color: 0xffd0f6, transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending }),
+    );
+    bar.position.set((from.x + to.x) / 2, (from.y + to.y) / 2, z);
+    bar.rotation.z = Math.atan2(to.y - from.y, to.x - from.x);
+    this.add(bar, 0.45, 0, (t) => {
+      (bar.material as THREE.MeshBasicMaterial).opacity = 0.9 * (1 - t);
+      bar.scale.set(1, 1 - 0.6 * t, 1);
+    });
+  }
+
   /** An elixir going off: arcs of light to every potion it takes. */
   arcs(from: THREE.Vector3, targets: THREE.Vector3[], kind: TileKind): void {
     const color = new THREE.Color(colorOf(kind)).lerp(new THREE.Color('#ffffff'), 0.4);

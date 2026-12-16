@@ -1,4 +1,4 @@
-import { DropWeights, POTION_KINDS, PotionKind, Special, Step, emptyCounts } from './board';
+import { BoardRules, DropWeights, POTION_KINDS, PotionKind, Special, Step, emptyCounts } from './board';
 import {
   AREAS,
   CHARACTERS,
@@ -11,6 +11,7 @@ import {
   SHOP_PRICES,
   STACKABLE_RELICS,
   CONSUMABLE_RELICS,
+  BOSS_RELICS,
   WEAK,
 } from './content';
 import { AreaMap, MapNode, generateMap } from './map';
@@ -87,6 +88,8 @@ export interface TurnResult {
   freezes: number;
   /** The best cascade reached (1 = no cascade). */
   combo: number;
+  /** Poison put on enemies other than the target (Miasma, Contagion). */
+  spread: { uid: number; amount: number }[];
 }
 
 export interface AbilityResult {
@@ -94,16 +97,30 @@ export interface AbilityResult {
   poisoned: { uid: number; amount: number }[];
   delayed: number;
   healed: number;
+  /** Poison spread by Contagion from enemies the ability killed. */
+  spread: { uid: number; amount: number }[];
 }
 
 export type EnemyEvent =
   | { type: 'poison'; uid: number; damage: number; killed: boolean }
   | { type: 'attack'; uid: number; damage: number; blocked: number; sludge: number; reflected: number }
   | { type: 'secondWind'; hp: number }
+  | { type: 'contagion'; uid: number; amount: number; to: number[] }
   | { type: 'fade'; amount: number };
 
-/** Shield left over at the end of each enemy turn loses this share. */
+/** Shield left over at the end of each enemy turn loses this share (half with the Aegis Mantle). */
 export const SHIELD_FADE = 0.2;
+
+/** The most HP you can heal to: past max with the Overflowing Chalice. */
+export const hpCap = (state: RunState) => (has(state, 'overflowChalice') ? Math.floor(state.maxHp * 1.5) : state.maxHp);
+
+/** Board rule changes from relics. */
+export function boardRules(state: RunState): BoardRules {
+  return { diagonalLasers: has(state, 'starburstCore'), shuffleOnFive: has(state, 'chaosOrb') };
+}
+
+/** Damage Chaos Orb deals to every enemy when matching 5 shuffles the board. */
+export const CHAOS_DAMAGE = 8;
 
 export type Reward =
   | { type: 'relic'; relic: RelicId }
@@ -205,6 +222,7 @@ export function startFight(state: RunState, kind: FightKind, rng: Rng): void {
     templates = Array.from({ length: count }, () => pick(rng, area.enemies));
   }
   const rowScale = 1 + 0.06 * row;
+  const slower = has(state, 'hourglass') ? 1 : 0;
   state.enemies = templates.map((template, i) => {
     const hp = Math.round(template.hp * HP_SCALE[state.area] * rowScale);
     const rank = kind === 'boss' ? 'boss' : kind === 'elite' && i === 0 ? 'elite' : 'normal';
@@ -218,7 +236,7 @@ export function startFight(state: RunState, kind: FightKind, rng: Rng): void {
       attack: Math.round(template.attack * ATTACK_SCALE[state.area] * rowScale),
       interval: template.interval,
       // Stagger groups so they don't all strike on the same turn.
-      countdown: template.interval + (i % 2),
+      countdown: template.interval + (i % 2) + slower,
       poison: 0,
       sludge: template.sludge ?? 0,
       armor: template.armor ?? 0,
@@ -228,8 +246,12 @@ export function startFight(state: RunState, kind: FightKind, rng: Rng): void {
     };
   });
   state.targetUid = state.enemies[0].uid;
-  state.shield = (state.character === 'ward' ? 10 : state.character === 'frost' ? 8 : 0) + state.shieldNextFight;
-  state.mana = state.chargedNextFight ? state.maxMana : 0;
+  state.shield =
+    (state.character === 'ward' ? 10 : state.character === 'frost' ? 8 : 0) +
+    state.shieldNextFight +
+    (has(state, 'wardingCharm') ? 6 : 0);
+  // The Wellspring keeps whatever charge you ended the last fight with.
+  state.mana = state.chargedNextFight ? state.maxMana : has(state, 'wellspring') ? Math.min(state.mana, state.maxMana) : 0;
   state.frostCharge = 0;
   state.chargedNextFight = false;
   state.shieldNextFight = 0;
@@ -289,11 +311,19 @@ export function playerTurn(state: RunState, steps: Step[]): TurnResult {
   const weighted = emptyCounts();
   let frostPotions = 0;
   const triggered: Special[] = [];
+  let sludgeCleared = 0;
+  let chaos = false;
   for (const step of steps) {
     const multiplier = 1 + perCascade * (step.combo - 1);
     for (const kind of POTION_KINDS) weighted[kind] += step.counts[kind] * multiplier;
     frostPotions += step.counts.frost;
     triggered.push(...step.triggered);
+    for (const { tile, cause } of step.cleared) {
+      if (tile.kind === 'sludge') sludgeCleared++;
+      // Refractor: potions taken by lasers and elixirs count twice.
+      else if (has(state, 'refractor') && (cause === 'volatile' || cause === 'elixir')) weighted[tile.kind] += multiplier;
+    }
+    if (step.upgraded.some((u) => u.tile.special === 'elixir')) chaos = true;
   }
 
   const result: TurnResult = {
@@ -305,6 +335,7 @@ export function playerTurn(state: RunState, steps: Step[]): TurnResult {
     delayed: 0,
     freezes: 0,
     combo: steps.reduce((best, step) => Math.max(best, step.combo), 1),
+    spread: [],
   };
 
   // Direct damage goes to the target; anything past its last HP carries on to the next enemy.
@@ -332,12 +363,31 @@ export function playerTurn(state: RunState, steps: Step[]): TurnResult {
   if (has(state, 'volatileGlove') && triggered.length) {
     for (const enemy of alive(state)) dealDamage(result.hits, enemy, 4 * triggered.length);
   }
+  if (has(state, 'kindling') && weighted.fire && first) {
+    const scorch = Math.round(weighted.fire);
+    for (const enemy of alive(state).filter((e) => e !== first)) {
+      dealDamage(result.hits, enemy, Math.round(scorch * affinity(state, enemy, 'fire').multiplier));
+    }
+  }
+  if (has(state, 'sludgeSponge') && sludgeCleared && target(state)) dealDamage(result.hits, target(state)!, 3 * sludgeCleared);
+  if (has(state, 'chaosOrb') && chaos) {
+    for (const enemy of alive(state)) dealDamage(result.hits, enemy, CHAOS_DAMAGE);
+  }
 
   const stillTarget = target(state);
   if (stillTarget) {
     const perPotion = (state.character === 'venom' ? 2 : 1) + count(state, 'viperFang');
     result.poisoned = Math.round(weighted.venom * perPotion * affinity(state, stillTarget, 'venom').multiplier);
     stillTarget.poison += result.poisoned;
+    // Miasma: the cloud reaches every other enemy at half strength.
+    if (has(state, 'miasma') && weighted.venom) {
+      for (const enemy of alive(state).filter((e) => e !== stillTarget)) {
+        const amount = Math.floor((weighted.venom * perPotion * affinity(state, enemy, 'venom').multiplier) / 2);
+        if (amount <= 0) continue;
+        enemy.poison += amount;
+        result.spread.push({ uid: enemy.uid, amount });
+      }
+    }
     // Frost builds toward a freeze, like a small special: every few frost potions delay the
     // target's attack.
     state.frostCharge += frostPotions;
@@ -355,7 +405,7 @@ export function playerTurn(state: RunState, steps: Step[]): TurnResult {
   const healEach =
     2 + (state.character === 'venom' ? 1 : 0) + (state.character === 'heal' ? 2 : 0) + (has(state, 'deepFlask') ? 1 : 0);
   const heal = Math.round(weighted.heal * healEach) + (has(state, 'vampiricVial') ? Math.floor(dealtTotal / 5) : 0);
-  result.healed = Math.min(heal, state.maxHp - state.hp);
+  result.healed = Math.max(0, Math.min(heal, hpCap(state) - state.hp));
   state.hp += result.healed;
   const wardEach = 2 + (has(state, 'bulwark') ? 1 : 0) + (state.character === 'ward' ? 1 : 0);
   const fromWard = Math.round(weighted.ward * wardEach);
@@ -369,9 +419,29 @@ export function playerTurn(state: RunState, steps: Step[]): TurnResult {
   result.shielded = Math.max(0, Math.min(result.shielded, state.maxHp - state.shield));
   state.shield += result.shielded;
   const charge = (state.character === 'arcane' ? 2 : 1) * (has(state, 'manaPrism') ? 1.5 : 1);
-  result.mana = Math.min(Math.round(weighted.arcane * charge), state.maxMana - state.mana);
+  const siphon = has(state, 'manaSiphon') ? 3 * result.hits.filter((h) => h.killed).length : 0;
+  result.mana = Math.min(Math.round(weighted.arcane * charge) + siphon, state.maxMana - state.mana);
   state.mana += result.mana;
+  result.spread.push(...spreadContagion(state).flatMap((c) => c.to.map((uid) => ({ uid, amount: c.amount }))));
   return result;
+}
+
+/**
+ * Contagion: an enemy that died while poisoned passes its remaining poison to every other
+ * living enemy. Returns what spread, from whom, to whom.
+ */
+function spreadContagion(state: RunState): { uid: number; amount: number; to: number[] }[] {
+  if (!has(state, 'contagion')) return [];
+  const spread: { uid: number; amount: number; to: number[] }[] = [];
+  for (const dead of state.enemies.filter((e) => e.hp <= 0 && e.poison > 0)) {
+    const others = alive(state);
+    const amount = dead.poison;
+    dead.poison = 0;
+    if (!others.length) continue;
+    for (const enemy of others) enemy.poison += amount;
+    spread.push({ uid: dead.uid, amount, to: others.map((e) => e.uid) });
+  }
+  return spread;
 }
 
 function dealDamage(hits: Hit[], enemy: Enemy, amount: number, affinityKind?: Hit['affinity']): void {
@@ -402,7 +472,7 @@ export function abilityPower(state: RunState): number {
 
 /** Uses the character's special ability. It doesn't use up your turn. */
 export function useAbility(state: RunState): AbilityResult {
-  const result: AbilityResult = { hits: [], poisoned: [], delayed: 0, healed: 0 };
+  const result: AbilityResult = { hits: [], poisoned: [], delayed: 0, healed: 0, spread: [] };
   if (!abilityReady(state)) return result;
   state.mana = 0;
   const power = abilityPower(state);
@@ -434,7 +504,7 @@ export function useAbility(state: RunState): AbilityResult {
       for (const enemy of alive(state)) strike(enemy, power, 'arcane');
       break;
     case 'heal':
-      result.healed = Math.min(power, state.maxHp - state.hp);
+      result.healed = Math.max(0, Math.min(power, hpCap(state) - state.hp));
       state.hp += result.healed;
       for (const enemy of alive(state)) strike(enemy, Math.round(power / 2));
       break;
@@ -445,6 +515,7 @@ export function useAbility(state: RunState): AbilityResult {
       break;
     }
   }
+  result.spread = spreadContagion(state).flatMap((c) => c.to.map((uid) => ({ uid, amount: c.amount })));
   if (!alive(state).some((e) => e.uid === state.targetUid)) state.targetUid = alive(state)[0]?.uid ?? 0;
   return result;
 }
@@ -461,7 +532,10 @@ export function enemyTurn(state: RunState): EnemyEvent[] {
       enemy.hp -= dealt;
       enemy.poison--;
       events.push({ type: 'poison', uid: enemy.uid, damage: dealt, killed: enemy.hp <= 0 });
-      if (enemy.hp <= 0) continue;
+      if (enemy.hp <= 0) {
+        for (const c of spreadContagion(state)) events.push({ type: 'contagion', ...c });
+        continue;
+      }
     }
     enemy.countdown--;
     if (enemy.countdown > 0) continue;
@@ -471,7 +545,8 @@ export function enemyTurn(state: RunState): EnemyEvent[] {
     state.shield -= blocked;
     state.hp -= damage - blocked;
     // The Warden's shield throws half of what it blocks back at the attacker.
-    const reflected = state.character === 'ward' ? Math.min(enemy.hp, Math.ceil(blocked / 2)) : 0;
+    const reflectShare = (state.character === 'ward' ? 0.5 : 0) + (has(state, 'thornedBuckler') ? 0.25 : 0);
+    const reflected = Math.min(enemy.hp, Math.ceil(blocked * reflectShare));
     enemy.hp -= reflected;
     events.push({ type: 'attack', uid: enemy.uid, damage: damage - blocked, blocked, sludge: enemy.sludge, reflected });
     if (state.hp <= 0 && has(state, 'secondWind')) {
@@ -482,8 +557,10 @@ export function enemyTurn(state: RunState): EnemyEvent[] {
     }
     if (state.hp <= 0) break;
   }
+  // Enemies killed by reflected blows spread their poison too.
+  for (const c of spreadContagion(state)) events.push({ type: 'contagion', ...c });
   // Shield fades a little each turn, so it has to be kept up rather than stockpiled.
-  const fade = Math.ceil(state.shield * SHIELD_FADE);
+  const fade = Math.ceil(state.shield * SHIELD_FADE * (has(state, 'aegisMantle') ? 0.5 : 1));
   if (fade > 0 && state.hp > 0) {
     state.shield -= fade;
     events.push({ type: 'fade', amount: fade });
@@ -500,34 +577,48 @@ export function gainGold(state: RunState, amount: number): number {
   return gained;
 }
 
-/** Relics that can still be found: ones you don't own, plus stackable ones. Never one-use items. */
+/**
+ * Relics that can still be found in shops, events and elite rewards: ones you don't own, plus
+ * stackable ones. Never one-use items or boss relics.
+ */
 function unownedRelics(state: RunState, rng: Rng): RelicId[] {
   return shuffled(
     rng,
     (Object.keys(RELICS) as RelicId[]).filter(
-      (id) => !CONSUMABLE_RELICS.includes(id) && (STACKABLE_RELICS.includes(id) || !has(state, id)),
+      (id) =>
+        !CONSUMABLE_RELICS.includes(id) &&
+        !BOSS_RELICS.includes(id) &&
+        (STACKABLE_RELICS.includes(id) || !has(state, id)),
     ),
   );
 }
 
-/** Chance a normal fight offers a relic among its three rewards. */
-export const FIGHT_RELIC_CHANCE = 0.3;
+/** Boss relics you don't have yet. */
+function unownedBossRelics(state: RunState, rng: Rng): RelicId[] {
+  return shuffled(rng, BOSS_RELICS.filter((id) => !has(state, id)));
+}
 
 /** Ends a won fight: gold, and three rewards to choose from. Elites and bosses offer relics. */
 export function finishFight(state: RunState, kind: FightKind, rng: Rng): { gold: number; choices: Reward[] } {
   state.shield = 0;
-  state.mana = 0;
   state.enemies = [];
+  // Extra HP from the Overflowing Chalice only lasts the fight.
+  state.hp = Math.min(state.hp, state.maxHp);
+  if (!has(state, 'wellspring')) state.mana = 0;
   const gold = gainGold(state, kind === 'boss' ? 60 : kind === 'elite' ? 25 + randomInt(rng, 12) : 8 + randomInt(rng, 7) + 3 * state.area);
-  const relics = unownedRelics(state, rng);
-  const choices: Reward[] =
-    kind === 'fight'
-      ? [
-          // Relics mostly come from elites, bosses, shops and events.
-          ...relics.slice(0, rng() < FIGHT_RELIC_CHANCE ? 1 : 0).map((relic): Reward => ({ type: 'relic', relic })),
-          ...shuffled(rng, fightBoons(state)),
-        ].slice(0, 3)
-      : relics.slice(0, 3).map((relic): Reward => ({ type: 'relic', relic }));
+  const asRelic = (relic: RelicId): Reward => ({ type: 'relic', relic });
+  let choices: Reward[];
+  if (kind === 'fight') {
+    // Regular fights: minor rewards only.
+    choices = shuffled(rng, fightBoons(state)).slice(0, 3);
+  } else if (kind === 'elite') {
+    // Mini-bosses: one random relic.
+    choices = unownedRelics(state, rng).slice(0, 1).map(asRelic);
+  } else {
+    // Bosses: a choice of boss relics (normal relics once you have them all).
+    const bossRelics = unownedBossRelics(state, rng).slice(0, 3);
+    choices = [...bossRelics, ...unownedRelics(state, rng)].slice(0, 3).map(asRelic);
+  }
   if (choices.length === 0) choices.push({ type: 'gold', amount: 40 + 10 * state.area });
   return { gold, choices };
 }

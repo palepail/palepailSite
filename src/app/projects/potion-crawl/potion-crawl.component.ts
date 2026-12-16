@@ -42,6 +42,7 @@ import {
   potionDamage,
   frostThreshold,
   dropWeights,
+  boardRules,
   resolveEvent,
   rest,
   shopStock,
@@ -386,6 +387,7 @@ export class PotionCrawlComponent implements AfterViewInit, OnDestroy {
     this.renderer?.shake(0.15);
     this.showHits(result.hits);
     for (const { uid, amount } of result.poisoned) this.float(uid, `☠ +${amount}`, 'poison');
+    this.showSpread(result.spread);
     if (result.healed) this.float(0, `+${result.healed} HP`, 'heal');
     if (result.delayed) for (const enemy of alive(run)) this.float(enemy.uid, `❄ +${result.delayed} turns`, 'info');
     this.say(`You cast ${name}!`);
@@ -415,7 +417,7 @@ export class PotionCrawlComponent implements AfterViewInit, OnDestroy {
     if (!run) return;
     this.fightKind = kind;
     startFight(run, kind, this.rng);
-    this.board = new Board(BOARD_SIZE, BOARD_SIZE, this.rng, dropWeights(run));
+    this.board = new Board(BOARD_SIZE, BOARD_SIZE, this.rng, dropWeights(run), boardRules(run));
     this.phase.set('battle');
     this.refresh();
     const enemies = run.enemies;
@@ -463,7 +465,8 @@ export class PotionCrawlComponent implements AfterViewInit, OnDestroy {
     }
     this.banner.set(null);
     if (result.reshuffle) {
-      this.say('No moves left: the shelf is reshuffled.');
+      this.say(result.chaosShuffle ? 'The Chaos Orb scrambles the shelf!' : 'No moves left: the shelf is reshuffled.');
+      if (result.chaosShuffle) this.renderer.shake(0.25);
       await this.renderer.sync(board);
     }
 
@@ -471,6 +474,7 @@ export class PotionCrawlComponent implements AfterViewInit, OnDestroy {
     this.showHits(turn.hits);
     const target = alive(run).find((e) => e.uid === run.targetUid) ?? alive(run)[0];
     if (target && turn.poisoned) this.float(target.uid, `☠ +${turn.poisoned}`, 'poison');
+    this.showSpread(turn.spread);
     if (target && turn.freezes) {
       this.audio.freeze();
       this.float(target.uid, turn.delayed ? `❄ Frozen! +${turn.delayed}` : '❄ Resisted', 'info');
@@ -487,6 +491,11 @@ export class PotionCrawlComponent implements AfterViewInit, OnDestroy {
       return;
     }
     await this.enemiesAct(run, board);
+  }
+
+  /** Poison that Miasma or Contagion put on other enemies. */
+  private showSpread(spread: { uid: number; amount: number }[]): void {
+    for (const { uid, amount } of spread) this.float(uid, `☠ +${amount}`, 'poison');
   }
 
   private showHits(hits: Hit[]): void {
@@ -538,6 +547,9 @@ export class PotionCrawlComponent implements AfterViewInit, OnDestroy {
           this.say(`${enemy?.name} spits sludge onto your potions!`);
           await this.renderer?.sync(board);
         }
+      } else if (event.type === 'contagion') {
+        this.showSpread(event.to.map((uid) => ({ uid, amount: event.amount })));
+        this.say(`Contagion! ${enemy?.name}'s poison spreads to the others.`);
       } else if (event.type === 'secondWind') {
         this.float(0, 'Second Wind!', 'heal');
         this.say('Your Second Wind keeps you on your feet! It is used up.');

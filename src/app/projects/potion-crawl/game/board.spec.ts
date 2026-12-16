@@ -1,4 +1,4 @@
-import { Board, Tile, TileKind } from './board';
+import { Board, BoardRules, Tile, TileKind } from './board';
 import { createRng } from './rng';
 
 const KINDS: Record<string, TileKind> = {
@@ -15,9 +15,9 @@ const KINDS: Record<string, TileKind> = {
  * Lays out a board from rows of space-separated tokens: a letter for the kind, followed by * for
  * a volatile or ! for an elixir.
  */
-function boardFrom(rows: string[], seed = 1): Board {
+function boardFrom(rows: string[], seed = 1, rules: BoardRules = {}): Board {
   const layout = rows.map((row) => row.trim().split(/\s+/));
-  const board = new Board(layout.length, layout[0].length, createRng(seed));
+  const board = new Board(layout.length, layout[0].length, createRng(seed), {}, rules);
   let id = 10_000;
   layout.forEach((row, r) =>
     row.forEach((token, c) => {
@@ -128,6 +128,45 @@ describe('Board', () => {
         { r: 3, c: 2 },
       ]),
     );
+  });
+
+  it('volatiles only fire diagonal lasers with the Starburst Core rule', () => {
+    const layout = ['h f f* i', 'a v i f', 'w a h v', 'v h a w'];
+    const diagonals = [
+      { r: 1, c: 1 },
+      { r: 2, c: 0 },
+      { r: 1, c: 3 },
+    ];
+    for (const diagonalLasers of [false, true]) {
+      const swap = boardFrom(layout, 1, { diagonalLasers }).trySwap({ r: 0, c: 3 }, { r: 1, c: 3 });
+      expect(swap.valid).toBe(true);
+      if (!swap.valid) return;
+      const byVolatile = swap.steps[0].cleared.filter((c) => c.cause === 'volatile').map((c) => c.cell);
+      for (const cell of diagonals) {
+        expect(byVolatile.some((c) => c.r === cell.r && c.c === cell.c)).toBe(diagonalLasers);
+      }
+      expect(swap.steps[0].diagonalLasers).toBe(diagonalLasers);
+    }
+  });
+
+  it('lasered potions are counted, so their effects apply', () => {
+    const swap = boardFrom(['h f f* i', 'a v i f', 'w a h v', 'v h a w']).trySwap({ r: 0, c: 3 }, { r: 1, c: 3 });
+    if (!swap.valid) throw new Error('expected a valid swap');
+    const first = swap.steps[0];
+    // Every potion the laser took (e.g. the heal at row 0 and in column 2) is in the counts.
+    const lasered = first.cleared.filter((c) => c.cause === 'volatile' && c.tile.kind === 'heal').length;
+    expect(lasered).toBeGreaterThan(0);
+    expect(first.counts.heal).toBeGreaterThanOrEqual(lasered);
+  });
+
+  it('matching 5 shuffles the board only with the Chaos Orb rule', () => {
+    const layout = ['f f i f f', 'h w f v a', 'w v h a i', 'h a w v h'];
+    const plain = boardFrom(layout).trySwap({ r: 0, c: 2 }, { r: 1, c: 2 });
+    const chaos = boardFrom(layout, 1, { shuffleOnFive: true }).trySwap({ r: 0, c: 2 }, { r: 1, c: 2 });
+    if (!plain.valid || !chaos.valid) throw new Error('expected valid swaps');
+    expect(plain.chaosShuffle).toBe(false);
+    expect(chaos.chaosShuffle).toBe(true);
+    expect(chaos.reshuffle).not.toBeNull();
   });
 
   it('swapping an elixir clears every potion of the other kind', () => {

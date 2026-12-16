@@ -1,5 +1,5 @@
 import { PotionKind, Step, emptyCounts } from './board';
-import { EVENTS } from './content';
+import { BOSS_RELICS, EVENTS } from './content';
 import { reachable } from './map';
 import {
   Enemy,
@@ -29,6 +29,7 @@ function step(combo: number, counts: Partial<ReturnType<typeof emptyCounts>>): S
     spawns: [],
     counts: { ...emptyCounts(), ...counts },
     triggered: [],
+    diagonalLasers: false,
   };
 }
 
@@ -236,21 +237,130 @@ describe('run', () => {
     expect(state.relics.filter((r) => r === 'prism')).toHaveLength(1);
   });
 
-  it('fight rewards never offer healing or Second Wind, and include the new boons', () => {
+  it('regular fights only offer minor rewards: no relics, no healing', () => {
     const seen = new Set<string>();
     for (let seed = 1; seed <= 200; seed++) {
-      const state = runWith([enemy(1, 0)]);
-      for (const kind of ['fight', 'elite', 'boss'] as const) {
-        const { choices } = finishFight(state, kind, createRng(seed));
-        expect(choices).toHaveLength(3);
-        for (const c of choices) {
-          seen.add(c.type);
-          expect(c.type).not.toBe('heal');
-          if (c.type === 'relic') expect(c.relic).not.toBe('secondWind');
+      const { choices } = finishFight(runWith([enemy(1, 0)]), 'fight', createRng(seed));
+      expect(choices).toHaveLength(3);
+      for (const c of choices) seen.add(c.type);
+    }
+    expect([...seen].sort()).toEqual(['barrier', 'charge', 'focus', 'gold', 'vitality']);
+    // Elites and bosses never hand out Second Wind either.
+    for (let seed = 1; seed <= 200; seed++) {
+      for (const kind of ['elite', 'boss'] as const) {
+        for (const c of finishFight(runWith([enemy(1, 0)]), kind, createRng(seed)).choices) {
+          expect(c.type === 'relic' && c.relic === 'secondWind').toBe(false);
         }
       }
     }
-    for (const type of ['relic', 'vitality', 'gold', 'charge', 'barrier', 'focus']) expect(seen).toContain(type);
+  });
+
+  it('Miasma poisons the other enemies for half', () => {
+    const state = runWith([enemy(1, 100), enemy(2, 100), enemy(3, 100)], 'fire', { relics: ['miasma'] });
+    const result = playerTurn(state, [step(1, { venom: 4 })]);
+    expect(result.poisoned).toBe(4);
+    expect(result.spread).toEqual([
+      { uid: 2, amount: 2 },
+      { uid: 3, amount: 2 },
+    ]);
+  });
+
+  it('Contagion spreads a dead enemy’s poison to the rest', () => {
+    const state = runWith([enemy(1, 3, { poison: 9 }), enemy(2, 100, { countdown: 5 })], 'fire', { relics: ['contagion'] });
+    const events = enemyTurn(state);
+    // The first enemy takes 3 from poison and dies with 8 left, which passes to the second.
+    expect(events).toContainEqual({ type: 'contagion', uid: 1, amount: 8, to: [2] });
+    // The second enemy's poison then ticks on its own turn this round: 8 -> 7.
+    expect(state.enemies[1].poison).toBe(7);
+    // Without the relic, nothing spreads.
+    const plain = runWith([enemy(1, 3, { poison: 9 }), enemy(2, 100, { countdown: 5 })], 'fire');
+    expect(enemyTurn(plain).some((e) => e.type === 'contagion')).toBe(false);
+  });
+
+  it('the Overflowing Chalice lets healing go past max HP until the fight ends', () => {
+    const state = runWith([enemy(1, 100)], 'heal', { hp: 50, relics: ['overflowChalice'] });
+    playerTurn(state, [step(1, { heal: 5 })]);
+    expect(state.hp).toBe(70);
+    playerTurn(state, [step(1, { heal: 5 })]);
+    expect(state.hp).toBe(75);
+    finishFight(state, 'fight', createRng(1));
+    expect(state.hp).toBe(50);
+  });
+
+  it('the Aegis Mantle halves shield fade, and the Wellspring keeps charge between fights', () => {
+    const fade = (relics: RunState['relics']) => {
+      const state = runWith([enemy(1, 100, { countdown: 5 })], 'fire', { shield: 20, relics });
+      enemyTurn(state);
+      return state.shield;
+    };
+    expect(fade([])).toBe(16);
+    expect(fade(['aegisMantle'])).toBe(18);
+
+    const rng = createRng(4);
+    const state = newRun('fire', rng);
+    state.relics.push('wellspring');
+    state.position = reachable(state.map, null)[0].id;
+    startFight(state, 'fight', rng);
+    state.mana = 7;
+    finishFight(state, 'fight', rng);
+    startFight(state, 'fight', rng);
+    expect(state.mana).toBe(7);
+  });
+
+  it('Refractor counts lasered potions twice; Chaos Orb hits everyone after a 5-match', () => {
+    const laserStep: Step = {
+      ...step(1, { fire: 3 }),
+      cleared: [0, 1, 2].map((i) => ({
+        cell: { r: 0, c: i },
+        tile: { id: i, kind: 'fire', special: 'none' },
+        cause: i === 0 ? 'match' : 'volatile',
+      })),
+    };
+    const plain = runWith([enemy(1, 100)], 'venom');
+    const refracted = runWith([enemy(1, 100)], 'venom', { relics: ['refractor'] });
+    expect(playerTurn(plain, [laserStep]).hits[0].damage).toBe(9);
+    expect(playerTurn(refracted, [laserStep]).hits[0].damage).toBe(15);
+
+    const fiveStep: Step = {
+      ...step(1, {}),
+      upgraded: [{ cell: { r: 0, c: 0 }, tile: { id: 1, kind: 'fire', special: 'elixir' } }],
+    };
+    const chaos = runWith([enemy(1, 100), enemy(2, 100)], 'venom', { relics: ['chaosOrb'] });
+    expect(playerTurn(chaos, [fiveStep]).hits.map((h) => h.damage)).toEqual([8, 8]);
+  });
+
+  it('smaller relics: Kindling, Thorned Buckler, Sludge Sponge, Mana Siphon, Hourglass, Warding Charm', () => {
+    const kindling = runWith([enemy(1, 100), enemy(2, 100)], 'venom', { relics: ['kindling'] });
+    expect(playerTurn(kindling, [step(1, { fire: 2 })]).hits).toEqual([
+      { uid: 1, damage: 6, killed: false, affinity: undefined },
+      { uid: 2, damage: 2, killed: false, affinity: undefined },
+    ]);
+
+    const buckler = runWith([enemy(1, 100, { countdown: 1, attack: 8 })], 'fire', { shield: 20, relics: ['thornedBuckler'] });
+    expect(enemyTurn(buckler)).toContainEqual(expect.objectContaining({ type: 'attack', blocked: 8, reflected: 2 }));
+
+    const sponge = runWith([enemy(1, 100)], 'venom', { relics: ['sludgeSponge'] });
+    const sludgeStep: Step = {
+      ...step(1, {}),
+      cleared: [{ cell: { r: 0, c: 0 }, tile: { id: 1, kind: 'sludge', special: 'none' }, cause: 'splash' }],
+    };
+    expect(playerTurn(sponge, [sludgeStep]).hits[0].damage).toBe(3);
+
+    const siphon = runWith([enemy(1, 2), enemy(2, 100)], 'venom', { relics: ['manaSiphon'] });
+    expect(playerTurn(siphon, [step(1, { fire: 1 })]).mana).toBe(3);
+
+    const fight = (relics: RunState['relics']) => {
+      const rng = createRng(4);
+      const state = newRun('fire', rng);
+      state.relics.push(...relics);
+      state.position = reachable(state.map, null)[0].id;
+      startFight(state, 'fight', rng);
+      return state;
+    };
+    const charmed = fight(['hourglass', 'wardingCharm']);
+    const plainRun = fight([]);
+    expect(charmed.shield).toBe(6);
+    expect(charmed.enemies.map((e) => e.countdown)).toEqual(plainRun.enemies.map((e) => e.countdown + 1));
   });
 
   it('new rewards charge, shield and focus your next fights', () => {
@@ -297,16 +407,26 @@ describe('run', () => {
     expect(state.enemies.every((e) => e.rank === 'normal')).toBe(true);
   });
 
-  it('pays gold for fights and offers relics after elites', () => {
+  it('pays gold for fights and offers one random relic after elites', () => {
     const rng = createRng(9);
     const state = runWith([enemy(1, 0)]);
     const before = state.gold;
     const reward = finishFight(state, 'elite', rng);
     expect(state.gold).toBe(before + reward.gold);
-    expect(reward.choices).toHaveLength(3);
-    expect(reward.choices.every((c) => c.type === 'relic')).toBe(true);
-    claim(state, reward.choices[0]);
+    expect(reward.choices).toHaveLength(1);
+    const [choice] = reward.choices;
+    expect(choice.type).toBe('relic');
+    if (choice.type === 'relic') expect(BOSS_RELICS).not.toContain(choice.relic);
+    claim(state, choice);
     expect(state.relics).toHaveLength(1);
+  });
+
+  it('bosses offer a choice of boss relics', () => {
+    for (let seed = 1; seed <= 20; seed++) {
+      const { choices } = finishFight(runWith([enemy(1, 0)]), 'boss', createRng(seed));
+      expect(choices).toHaveLength(3);
+      for (const c of choices) expect(c.type === 'relic' && BOSS_RELICS.includes(c.relic)).toBe(true);
+    }
   });
 
   it('shops sell things you can afford, once', () => {

@@ -200,7 +200,23 @@ export type RelicId =
   | 'fireLens'
   | 'frostLens'
   | 'venomLens'
-  | 'arcaneLens';
+  | 'arcaneLens'
+  // Newer relics
+  | 'kindling'
+  | 'thornedBuckler'
+  | 'sludgeSponge'
+  | 'hourglass'
+  | 'manaSiphon'
+  | 'wardingCharm'
+  | 'refractor'
+  // Boss relics
+  | 'miasma'
+  | 'contagion'
+  | 'overflowChalice'
+  | 'aegisMantle'
+  | 'wellspring'
+  | 'starburstCore'
+  | 'chaosOrb';
 
 export interface Relic {
   id: RelicId;
@@ -229,7 +245,33 @@ export const RELICS: Record<RelicId, Relic> = {
   frostLens: { id: 'frostLens', name: 'Frost Lens', icon: '🧊', description: 'Frost potions drop 25% more often.' },
   venomLens: { id: 'venomLens', name: 'Venom Lens', icon: '🌿', description: 'Venom potions drop 25% more often.' },
   arcaneLens: { id: 'arcaneLens', name: 'Arcane Lens', icon: '✨', description: 'Arcane potions drop 25% more often.' },
+  kindling: { id: 'kindling', name: 'Kindling', icon: '🪵', description: 'Fire potions also scorch every other enemy for 1 each.' },
+  thornedBuckler: { id: 'thornedBuckler', name: 'Thorned Buckler', icon: '🌵', description: 'A quarter of the damage your shield blocks is thrown back at the attacker.' },
+  sludgeSponge: { id: 'sludgeSponge', name: 'Sludge Sponge', icon: '🧽', description: 'Each sludge you clear deals 3 damage to your target.' },
+  hourglass: { id: 'hourglass', name: 'Hourglass', icon: '⏳', description: 'Enemies start every fight 1 turn slower.' },
+  manaSiphon: { id: 'manaSiphon', name: 'Mana Siphon', icon: '🔋', description: 'Each enemy you defeat charges your special bar by 3.' },
+  wardingCharm: { id: 'wardingCharm', name: 'Warding Charm', icon: '📿', description: 'Start every fight with 6 extra shield.' },
+  refractor: { id: 'refractor', name: 'Refractor', icon: '🔆', description: 'Potions destroyed by lasers and elixirs count double.' },
+  // Boss relics: only offered after beating a boss.
+  miasma: { id: 'miasma', name: 'Miasma', icon: '☁️', description: 'Boss relic. Venom potions also poison every other enemy for half as much.' },
+  contagion: { id: 'contagion', name: 'Contagion', icon: '🦠', description: "Boss relic. When a poisoned enemy dies, its remaining poison spreads to every other enemy." },
+  overflowChalice: { id: 'overflowChalice', name: 'Overflowing Chalice', icon: '🏆', description: 'Boss relic. Healing can raise your HP up to 50% past its max. The extra fades after each fight.' },
+  aegisMantle: { id: 'aegisMantle', name: 'Aegis Mantle', icon: '🧥', description: 'Boss relic. Your shield fades half as fast, so more carries over to the next turn.' },
+  wellspring: { id: 'wellspring', name: 'Wellspring', icon: '⛲', description: 'Boss relic. Your special bar keeps its charge between fights.' },
+  starburstCore: { id: 'starburstCore', name: 'Starburst Core', icon: '💥', description: 'Boss relic. Volatile potions (from matching 4) also fire diagonal lasers.' },
+  chaosOrb: { id: 'chaosOrb', name: 'Chaos Orb', icon: '🌀', description: 'Boss relic. Matching 5 shuffles the board and hits every enemy for 8.' },
 };
+
+/** Relics only offered after a boss. They never show up in shops, events or elite rewards. */
+export const BOSS_RELICS: readonly RelicId[] = [
+  'miasma',
+  'contagion',
+  'overflowChalice',
+  'aegisMantle',
+  'wellspring',
+  'starburstCore',
+  'chaosOrb',
+];
 
 /** Relics you can own more than one of; each copy adds its bonus again. */
 export const STACKABLE_RELICS: readonly RelicId[] = ['emberCore', 'runeStone', 'viperFang'];

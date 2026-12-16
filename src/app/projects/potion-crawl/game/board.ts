@@ -59,11 +59,27 @@ export interface Step {
   counts: KindCounts;
   /** Specials that went off this step. */
   triggered: Special[];
+  /** Volatiles also fired diagonal lasers (Starburst Core). */
+  diagonalLasers: boolean;
 }
 
 export type SwapResult =
   | { valid: false }
-  | { valid: true; steps: Step[]; reshuffle: Move[] | null };
+  | {
+      valid: true;
+      steps: Step[];
+      reshuffle: Move[] | null;
+      /** The reshuffle came from matching 5 (Chaos Orb), not from running out of moves. */
+      chaosShuffle: boolean;
+    };
+
+/** Rule changes from relics. Everything is off by default. */
+export interface BoardRules {
+  /** Volatiles also clear both diagonals through them. */
+  diagonalLasers?: boolean;
+  /** Making a match of 5 reshuffles the board once the swap has resolved. */
+  shuffleOnFive?: boolean;
+}
 
 /** How likely each potion is to drop in, relative to the others. Missing kinds count as 1. */
 export type DropWeights = Partial<Record<PotionKind, number>>;
@@ -83,6 +99,7 @@ export class Board {
     readonly cols: number,
     private readonly rng: Rng,
     private readonly weights: DropWeights = {},
+    readonly rules: BoardRules = {},
   ) {
     this.grid = Array.from({ length: rows }, () => Array<Tile | null>(cols).fill(null));
     this.fillWithoutMatches();
@@ -136,8 +153,10 @@ export class Board {
     }
 
     const steps = this.resolve([a, b], initial);
-    const reshuffle = this.hasMove() ? null : this.reshuffle();
-    return { valid: true, steps, reshuffle };
+    const chaosShuffle =
+      !!this.rules.shuffleOnFive && steps.some((step) => step.upgraded.some((u) => u.tile.special === 'elixir'));
+    const reshuffle = chaosShuffle || !this.hasMove() ? this.reshuffle() : null;
+    return { valid: true, steps, reshuffle, chaosShuffle };
   }
 
   /** Turns up to `count` plain potions into sludge. Returns the tiles that changed. */
@@ -371,6 +390,16 @@ export class Board {
         if (tile.special === 'volatile') {
           for (let c = 0; c < this.cols; c++) extra.push({ r: cell.r, c });
           for (let r = 0; r < this.rows; r++) extra.push({ r, c: cell.c });
+          if (this.rules.diagonalLasers) {
+            for (let d = -Math.max(this.rows, this.cols); d <= Math.max(this.rows, this.cols); d++) {
+              for (const diag of [
+                { r: cell.r + d, c: cell.c + d },
+                { r: cell.r + d, c: cell.c - d },
+              ]) {
+                if (this.inBounds(diag)) extra.push(diag);
+              }
+            }
+          }
         } else {
           extra.push(...this.tiles().filter((t) => t.tile.kind === tile.kind).map((t) => t.cell));
         }
@@ -405,7 +434,7 @@ export class Board {
         this.grid[cell.r][cell.c] = null;
       }
       const { falls, spawns } = this.collapse();
-      steps.push({ combo, cleared, upgraded, falls, spawns, counts, triggered });
+      steps.push({ combo, cleared, upgraded, falls, spawns, counts, triggered, diagonalLasers: !!this.rules.diagonalLasers });
     }
     return steps;
   }

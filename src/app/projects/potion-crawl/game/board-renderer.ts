@@ -228,6 +228,22 @@ export class BoardRenderer {
     // Specials going off.
     for (const { cell } of step.cleared.filter((c) => c.tile.special === 'volatile')) {
       this.effects.crossBeams(this.position(cell), this.cols * S, this.rows * S, TILE_Z + 0.3);
+      if (step.diagonalLasers) {
+        // Walk each diagonal to the board's edge in both directions.
+        const edge = (dr: number, dc: number): Cell => {
+          let at = cell;
+          while (at.r + dr >= 0 && at.r + dr < this.rows && at.c + dc >= 0 && at.c + dc < this.cols) {
+            at = { r: at.r + dr, c: at.c + dc };
+          }
+          return at;
+        };
+        for (const [dr, dc] of [
+          [1, 1],
+          [1, -1],
+        ]) {
+          this.effects.beam(this.position(edge(-dr, -dc)), this.position(edge(dr, dc)), TILE_Z + 0.3);
+        }
+      }
       this.shake(0.1);
     }
     for (const source of step.cleared.filter((c) => c.tile.special === 'elixir')) {
