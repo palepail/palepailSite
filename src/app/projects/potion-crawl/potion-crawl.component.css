@@ -92,8 +92,16 @@
   box-shadow: 0 0 14px rgba(255, 212, 122, 0.35);
 }
 
-.enemy.boss {
-  max-width: 260px;
+.enemy.elite {
+  max-width: 240px;
+}
+
+.rank {
+  display: block;
+  font-size: 0.65rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--hp);
 }
 
 .enemy.dead {
@@ -117,7 +125,7 @@
   line-height: 1.1;
 }
 
-.enemy.boss .enemy-icon {
+.enemy.elite .enemy-icon {
   font-size: 3rem;
 }
 
@@ -161,11 +169,14 @@
 
 .enemy-tags {
   display: flex;
-  gap: 0.3rem;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.25rem;
   min-height: 1.2rem;
 }
 
 .tag {
+  white-space: nowrap;
   font-size: 0.72rem;
   padding: 0 0.35rem;
   border-radius: 6px;
@@ -174,6 +185,29 @@
 
 .tag.poison {
   color: #9be86a;
+}
+
+.tag.weak {
+  background: rgba(127, 220, 74, 0.18);
+}
+
+.tag.resist {
+  background: rgba(232, 71, 95, 0.2);
+}
+
+.area-banner {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0.25rem;
+  min-height: 132px;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.area-banner strong {
+  color: var(--gold);
+  font-size: 1.2rem;
 }
 
 /* --- Bars ------------------------------------------------------------------------------- */
@@ -221,6 +255,20 @@
   margin: 0.75rem 0;
 }
 
+.stage.screen {
+  aspect-ratio: auto;
+  min-height: 420px;
+}
+
+.stage.screen .board-canvas {
+  display: none;
+}
+
+.stage.screen .overlay {
+  position: static;
+  min-height: 420px;
+}
+
 .board-canvas {
   display: block;
   width: 100%;
@@ -261,10 +309,15 @@
   inset: 0;
   display: grid;
   place-items: center;
+  overflow-y: auto;
   padding: 1rem;
   background: rgba(16, 9, 28, 0.72);
   backdrop-filter: blur(3px);
   border-radius: 12px;
+}
+
+.overlay.solid {
+  background: #1b1229;
 }
 
 .panel {
@@ -278,6 +331,11 @@
 
 .panel.wide {
   max-width: 34rem;
+  width: 100%;
+}
+
+.scene-icon {
+  font-size: 3rem;
 }
 
 .panel h2 {
@@ -291,12 +349,12 @@
   font-size: 0.95rem;
 }
 
-.panel .best {
+.muted {
   color: var(--muted);
 }
 
 .primary,
-.burst {
+.ability {
   border: none;
   border-radius: 10px;
   padding: 0.65rem 1.4rem;
@@ -312,48 +370,6 @@
 
 .primary:hover {
   filter: brightness(1.08);
-}
-
-.rewards {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 0.6rem;
-}
-
-.reward {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 0.3rem;
-  padding: 0.8rem 0.5rem;
-  background: rgba(255, 255, 255, 0.06);
-  border: 2px solid var(--panel-edge);
-  border-radius: 12px;
-  color: var(--ink);
-  font: inherit;
-  cursor: pointer;
-  transition:
-    transform 0.15s ease,
-    border-color 0.15s ease;
-}
-
-.reward:hover,
-.reward:focus-visible {
-  border-color: var(--gold);
-  transform: translateY(-3px);
-}
-
-.reward-icon {
-  font-size: 1.8rem;
-}
-
-.reward-name {
-  font-weight: 700;
-}
-
-.reward-text {
-  font-size: 0.8rem;
-  color: var(--muted);
 }
 
 /* --- Player ----------------------------------------------------------------------------- */
@@ -372,12 +388,17 @@
   gap: 0.6rem;
 }
 
-.floor {
+.who {
   flex: none;
   font-weight: 700;
   color: var(--gold);
-  min-width: 4.5rem;
-  text-align: left;
+  white-space: nowrap;
+}
+
+.gold {
+  flex: none;
+  font-weight: 700;
+  color: var(--gold);
 }
 
 .player-hp {
@@ -400,7 +421,7 @@
   opacity: 0.4;
 }
 
-.burst {
+.ability {
   flex: none;
   padding: 0.4rem 0.8rem;
   font-size: 0.85rem;
@@ -408,13 +429,13 @@
   color: white;
 }
 
-.burst:disabled {
+.ability:disabled {
   background: #3b3052;
   color: #8f84a8;
   cursor: not-allowed;
 }
 
-.burst:not(:disabled) {
+.ability:not(:disabled) {
   animation: glow 1.4s ease-in-out infinite;
 }
 
@@ -472,6 +493,15 @@
 
 .floater.shield {
   color: var(--shield);
+}
+
+.floater.weak {
+  color: #b8ff6b;
+  font-size: 1.2rem;
+}
+
+.floater.resist {
+  color: #c9a3ad;
 }
 
 .floater.poison {
@@ -545,8 +575,15 @@
 }
 
 .shape {
+  margin-left: 0.3rem;
   color: #5a6c7d;
   font-size: 0.82rem;
+}
+
+.note {
+  margin-top: 0.5rem;
+  font-size: 0.85rem;
+  color: #5a6c7d;
 }
 
 .rules li {
@@ -621,10 +658,6 @@
     min-width: 90px;
   }
 
-  .rewards {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
   .player-row {
     flex-wrap: wrap;
   }
@@ -633,7 +666,7 @@
 @media (prefers-reduced-motion: reduce) {
   .enemy.attacking,
   .countdown.soon,
-  .burst:not(:disabled),
+  .ability:not(:disabled),
   .banner {
     animation: none;
   }

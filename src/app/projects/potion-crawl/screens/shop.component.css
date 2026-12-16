@@ -1,0 +1,22 @@
+.wares {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.5rem;
+  margin-bottom: 0.9rem;
+}
+
+.price {
+  margin-top: auto;
+  font-weight: 700;
+  color: #ffd47a;
+}
+
+.sold .price {
+  color: #b9acd6;
+}
+
+@media (max-width: 480px) {
+  .wares {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

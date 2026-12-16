@@ -1,0 +1,77 @@
+/* Shared by the Potion Crawl screens that sit over the board. */
+:host {
+  display: block;
+  color: #f3ecff;
+}
+
+h2 {
+  margin-bottom: 0.4rem;
+  color: #ffd47a;
+  font-size: 1.3rem;
+}
+
+p {
+  margin-bottom: 0.6rem;
+  font-size: 0.92rem;
+}
+
+.muted {
+  color: #b9acd6;
+}
+
+.primary {
+  border: none;
+  border-radius: 10px;
+  padding: 0.6rem 1.3rem;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+  background: linear-gradient(180deg, #ffd47a, #f0a93c);
+  color: #3a2300;
+}
+
+.primary:hover {
+  filter: brightness(1.08);
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.7rem 0.5rem;
+  background: rgba(255, 255, 255, 0.06);
+  border: 2px solid #4b3a6e;
+  border-radius: 12px;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  transition:
+    transform 0.15s ease,
+    border-color 0.15s ease;
+}
+
+.card:hover:not(:disabled),
+.card:focus-visible {
+  border-color: #ffd47a;
+  transform: translateY(-2px);
+}
+
+.card:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.card-icon {
+  font-size: 1.7rem;
+  line-height: 1.2;
+}
+
+.card-name {
+  font-weight: 700;
+}
+
+.card-text {
+  font-size: 0.78rem;
+  color: #b9acd6;
+}

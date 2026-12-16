@@ -1,0 +1,89 @@
+svg {
+  display: block;
+  width: 100%;
+  max-height: 72vh;
+  aspect-ratio: 1 / 1;
+  margin: 0 auto;
+}
+
+line {
+  stroke: #6d5a94;
+  stroke-width: 3;
+  stroke-dasharray: 6 7;
+  stroke-linecap: round;
+}
+
+line.walked {
+  stroke: #ffd47a;
+  stroke-dasharray: none;
+}
+
+.node circle {
+  fill: #2b2042;
+  stroke: #6d5a94;
+  stroke-width: 2.5;
+}
+
+.node text {
+  text-anchor: middle;
+  dominant-baseline: central;
+  pointer-events: none;
+}
+
+.node.visited circle {
+  fill: #4a3a1c;
+  stroke: #ffd47a;
+}
+
+.node.visited text,
+.node:not(.available):not(.visited):not(.boss) text {
+  opacity: 0.55;
+}
+
+.node.current circle {
+  stroke-width: 4;
+}
+
+.node.boss circle {
+  fill: #4a1c2c;
+  stroke: #e8475f;
+}
+
+.node.available {
+  cursor: pointer;
+  outline: none;
+}
+
+.node.available circle {
+  fill: #3d2f5e;
+  stroke: #ffd47a;
+  stroke-width: 3.5;
+  animation: beckon 1.3s ease-in-out infinite;
+}
+
+.node.available:hover circle,
+.node.available:focus-visible circle {
+  fill: #6a4ea8;
+}
+
+@keyframes beckon {
+  50% {
+    stroke-width: 6;
+  }
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.3rem 0.9rem;
+  list-style: none;
+  font-size: 0.8rem;
+  color: #b9acd6;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .node.available circle {
+    animation: none;
+  }
+}

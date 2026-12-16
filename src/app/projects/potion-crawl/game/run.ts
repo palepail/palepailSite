@@ -1,5 +1,17 @@
-import { POTION_KINDS, PotionKind, Special, Step, emptyCounts } from './board';
-import { BOSSES, ENEMIES, EnemyTemplate, RELICS, RelicId } from './content';
+import { POTION_KINDS, Special, Step, emptyCounts } from './board';
+import {
+  AREAS,
+  CHARACTERS,
+  EVENTS,
+  Element,
+  EnemyTemplate,
+  RELICS,
+  RESIST,
+  RelicId,
+  SHOP_PRICES,
+  WEAK,
+} from './content';
+import { AreaMap, MapNode, generateMap } from './map';
 import { Rng, pick, randomInt, shuffled } from './rng';
 
 export interface Enemy {
@@ -16,26 +28,50 @@ export interface Enemy {
   poison: number;
   sludge: number;
   armor: number;
-  boss: boolean;
+  weak: Element[];
+  resist: Element[];
+  rank: 'normal' | 'elite' | 'boss';
 }
 
 export interface RunState {
-  floor: number;
+  character: Element;
+  /** Index into AREAS. */
+  area: number;
+  map: AreaMap;
+  /** The map node you're on, or null before the first room of an area. */
+  position: string | null;
+  /** Nodes visited in this area, in order. */
+  visited: string[];
   hp: number;
   maxHp: number;
   shield: number;
   mana: number;
   maxMana: number;
+  gold: number;
   relics: RelicId[];
   enemies: Enemy[];
   targetUid: number;
   turns: number;
+  /** Rooms entered this run, across all areas. */
+  roomsReached: number;
   secondWindUsed: boolean;
+  /** From the Fountain of Clarity: start the next fight fully charged. */
+  chargedNextFight: boolean;
+}
+
+export type FightKind = 'fight' | 'elite' | 'boss';
+
+export interface Hit {
+  uid: number;
+  damage: number;
+  killed: boolean;
+  /** How the enemy took it: 'weak' for a weakness, 'resist' for a resistance. */
+  affinity?: 'weak' | 'resist';
 }
 
 /** What one swap did, for the HUD. */
 export interface TurnResult {
-  hits: { uid: number; damage: number; killed: boolean }[];
+  hits: Hit[];
   healed: number;
   shielded: number;
   mana: number;
@@ -45,6 +81,12 @@ export interface TurnResult {
   combo: number;
 }
 
+export interface AbilityResult {
+  hits: Hit[];
+  poisoned: { uid: number; amount: number }[];
+  delayed: number;
+}
+
 export type EnemyEvent =
   | { type: 'poison'; uid: number; damage: number; killed: boolean }
   | { type: 'attack'; uid: number; damage: number; blocked: number; sludge: number }
@@ -52,96 +94,152 @@ export type EnemyEvent =
 
 export type Reward =
   | { type: 'relic'; relic: RelicId }
-  | { type: 'rest'; heal: number }
-  | { type: 'vitality'; maxHp: number };
+  | { type: 'heal'; amount: number }
+  | { type: 'vitality'; amount: number }
+  | { type: 'gold'; amount: number };
 
-export const START_HP = 50;
+export interface ShopItem {
+  id: string;
+  reward: Reward;
+  price: number;
+  sold: boolean;
+}
+
+export interface EventOutcome {
+  text: string;
+  /** Some choices lead into a fight. */
+  fight?: FightKind;
+}
+
 export const MAX_MANA = 12;
-/** Fraction of max HP restored after each fight. */
-export const AFTER_FIGHT_HEAL = 0.15;
+const HP_SCALE = [1.3, 2.3, 2.8];
+const ATTACK_SCALE = [1, 1.5, 1.75];
 
 let nextUid = 1;
 
-export function newRun(rng: Rng): RunState {
-  const state: RunState = {
-    floor: 1,
-    hp: START_HP,
-    maxHp: START_HP,
+export function newRun(character: Element, rng: Rng): RunState {
+  const hp = CHARACTERS[character].hp;
+  return {
+    character,
+    area: 0,
+    map: generateMap(rng),
+    position: null,
+    visited: [],
+    hp,
+    maxHp: hp,
     shield: 0,
     mana: 0,
     maxMana: MAX_MANA,
+    gold: 25,
     relics: [],
     enemies: [],
     targetUid: 0,
     turns: 0,
+    roomsReached: 0,
     secondWindUsed: false,
-  };
-  state.enemies = encounter(1, rng);
-  state.targetUid = state.enemies[0].uid;
-  return state;
-}
-
-export function isBossFloor(floor: number): boolean {
-  return floor % 5 === 0;
-}
-
-/** The enemies for a floor: tougher and more numerous as you go down. */
-export function encounter(floor: number, rng: Rng): Enemy[] {
-  if (isBossFloor(floor)) {
-    return [makeEnemy(BOSSES[(floor / 5 - 1) % BOSSES.length], floor)];
-  }
-  const pool = ENEMIES.filter((e) => e.from <= floor);
-  const count = floor <= 2 ? 1 : floor <= 6 ? 1 + randomInt(rng, 2) : 2 + randomInt(rng, 2);
-  return Array.from({ length: count }, () => makeEnemy(pick(rng, pool), floor));
-}
-
-function makeEnemy(template: EnemyTemplate, floor: number): Enemy {
-  // Later loops through the bosses get much tougher.
-  const hpScale = 1 + 0.13 * (floor - 1);
-  const attackScale = 1 + 0.08 * (floor - 1);
-  const hp = Math.round(template.hp * hpScale);
-  return {
-    uid: nextUid++,
-    key: template.key,
-    name: template.name,
-    icon: template.icon,
-    hp,
-    maxHp: hp,
-    attack: Math.round(template.attack * attackScale),
-    interval: template.interval,
-    countdown: template.interval,
-    poison: 0,
-    sludge: template.sludge ?? 0,
-    armor: template.armor ?? 0,
-    boss: template.boss ?? false,
+    chargedNextFight: false,
   };
 }
 
 export const alive = (state: RunState) => state.enemies.filter((e) => e.hp > 0);
 export const has = (state: RunState, relic: RelicId) => state.relics.includes(relic);
+export const won = (state: RunState) => state.enemies.length > 0 && alive(state).length === 0;
+export const lost = (state: RunState) => state.hp <= 0;
+export const isLastArea = (state: RunState) => state.area === AREAS.length - 1;
+
+/** Moves to a room on the map. */
+export function enter(state: RunState, node: MapNode): void {
+  state.position = node.id;
+  state.visited.push(node.id);
+  state.roomsReached++;
+}
+
+export function currentNode(state: RunState): MapNode | undefined {
+  return state.map.nodes.find((n) => n.id === state.position);
+}
 
 /** The enemy your potions hit: the chosen one, or the first still standing. */
 export function target(state: RunState): Enemy | undefined {
   return alive(state).find((e) => e.uid === state.targetUid) ?? alive(state)[0];
 }
 
+// --- Fights ------------------------------------------------------------------------------------
+
+/** Sets up a fight in the current room. Enemies get tougher by area and by how deep you are. */
+export function startFight(state: RunState, kind: FightKind, rng: Rng): void {
+  const area = AREAS[state.area];
+  const row = currentNode(state)?.row ?? 0;
+  let templates: EnemyTemplate[];
+  if (kind === 'boss') {
+    templates = [area.boss];
+  } else if (kind === 'elite') {
+    templates = [pick(rng, area.elites)];
+    if (state.area === 2) templates.push(pick(rng, area.enemies));
+  } else {
+    const count = state.area === 0 ? (row <= 1 ? 1 : 1 + randomInt(rng, 2)) : state.area === 1 ? 2 : 2 + randomInt(rng, 2);
+    templates = Array.from({ length: count }, () => pick(rng, area.enemies));
+  }
+  const rowScale = 1 + 0.06 * row;
+  state.enemies = templates.map((template, i) => {
+    const hp = Math.round(template.hp * HP_SCALE[state.area] * rowScale);
+    const rank = kind === 'boss' ? 'boss' : kind === 'elite' && i === 0 ? 'elite' : 'normal';
+    return {
+      uid: nextUid++,
+      key: template.key,
+      name: template.name,
+      icon: template.icon,
+      hp,
+      maxHp: hp,
+      attack: Math.round(template.attack * ATTACK_SCALE[state.area] * rowScale),
+      interval: template.interval,
+      // Stagger groups so they don't all strike on the same turn.
+      countdown: template.interval + (i % 2),
+      poison: 0,
+      sludge: template.sludge ?? 0,
+      armor: template.armor ?? 0,
+      weak: template.weak ?? [],
+      resist: template.resist ?? [],
+      rank,
+    };
+  });
+  state.targetUid = state.enemies[0].uid;
+  state.shield = state.character === 'frost' ? 8 : 0;
+  state.mana = state.chargedNextFight ? state.maxMana : 0;
+  state.chargedNextFight = false;
+}
+
+/** How hard an element hits an enemy: more against a weakness, less against a resistance. */
+export function affinity(state: RunState, enemy: Enemy, element: Element): { multiplier: number; kind?: 'weak' | 'resist' } {
+  if (enemy.weak.includes(element)) return { multiplier: has(state, 'prism') ? 2 : WEAK, kind: 'weak' };
+  if (enemy.resist.includes(element)) return { multiplier: RESIST, kind: 'resist' };
+  return { multiplier: 1 };
+}
+
+/** Damage per potion for each damaging element, for this character and relics. */
+export function potionDamage(state: RunState): Record<'fire' | 'frost' | 'arcane', number> {
+  return {
+    fire: (state.character === 'fire' ? 5 : 3) + (has(state, 'emberCore') ? 1 : 0),
+    frost: state.character === 'frost' ? 2 : 1,
+    arcane: (state.character === 'arcane' ? 3 : 2) + (has(state, 'runeStone') ? 1 : 0),
+  };
+}
+
 /**
  * Applies a swap's potions. Each cascade multiplies what its potions do: +25% per cascade
- * (+50% with the Cascade Charm).
+ * (+50% with the Cascade Charm). Damage uses the target's weaknesses and resistances.
  */
 export function playerTurn(state: RunState, steps: Step[]): TurnResult {
   state.turns++;
   const perCascade = has(state, 'cascadeCharm') ? 0.5 : 0.25;
   const weighted = emptyCounts();
-  let bigFrost = false;
+  let frostMatches = 0;
   const triggered: Special[] = [];
   for (const step of steps) {
     const multiplier = 1 + perCascade * (step.combo - 1);
     for (const kind of POTION_KINDS) weighted[kind] += step.counts[kind] * multiplier;
-    if (step.counts.frost >= 3) bigFrost = true;
+    if (step.counts.frost >= 3) frostMatches++;
     triggered.push(...step.triggered);
   }
-  const amount = (kind: PotionKind, each: number) => Math.round(weighted[kind] * each);
 
   const result: TurnResult = {
     hits: [],
@@ -154,75 +252,118 @@ export function playerTurn(state: RunState, steps: Step[]): TurnResult {
   };
 
   // Direct damage goes to the target; anything past its last HP carries on to the next enemy.
-  let damage = amount('fire', has(state, 'emberCore') ? 4 : 3) + amount('frost', 1);
   const first = target(state);
-  if (first && damage > 0) damage = Math.max(0, damage - first.armor);
-  for (const enemy of [first, ...alive(state).filter((e) => e !== first)]) {
-    if (!enemy || damage <= 0) break;
-    const dealt = Math.min(enemy.hp, damage);
-    enemy.hp -= dealt;
-    damage -= dealt;
-    result.hits.push({ uid: enemy.uid, damage: dealt, killed: enemy.hp <= 0 });
+  if (first) {
+    const each = potionDamage(state);
+    let best: Hit['affinity'];
+    let damage = 0;
+    for (const element of ['fire', 'frost', 'arcane'] as const) {
+      if (!weighted[element]) continue;
+      const { multiplier, kind } = affinity(state, first, element);
+      damage += weighted[element] * each[element] * multiplier;
+      if (kind === 'weak' || (kind === 'resist' && !best)) best = kind;
+    }
+    damage = Math.max(0, Math.round(damage) - first.armor);
+    for (const enemy of [first, ...alive(state).filter((e) => e !== first)]) {
+      if (damage <= 0) break;
+      const dealt = Math.min(enemy.hp, damage);
+      enemy.hp -= dealt;
+      damage -= dealt;
+      result.hits.push({ uid: enemy.uid, damage: dealt, killed: enemy.hp <= 0, affinity: enemy === first ? best : undefined });
+    }
   }
 
   if (has(state, 'volatileGlove') && triggered.length) {
-    for (const enemy of alive(state)) {
-      const dealt = Math.min(enemy.hp, 4 * triggered.length);
-      enemy.hp -= dealt;
-      addHit(result, enemy.uid, dealt, enemy.hp <= 0);
-    }
+    for (const enemy of alive(state)) dealDamage(result.hits, enemy, 4 * triggered.length);
   }
 
   const stillTarget = target(state);
   if (stillTarget) {
-    result.poisoned = amount('venom', has(state, 'viperFang') ? 2 : 1);
+    const perPotion = (state.character === 'venom' ? 2 : 1) + (has(state, 'viperFang') ? 1 : 0);
+    result.poisoned = Math.round(weighted.venom * perPotion * affinity(state, stillTarget, 'venom').multiplier);
     stillTarget.poison += result.poisoned;
-    if (bigFrost) {
-      result.delayed = has(state, 'frostCrown') ? 2 : 1;
+    if (frostMatches) {
+      const resist = stillTarget.resist.includes('frost') ? 1 : 0;
+      result.delayed = Math.max(0, frostMatches * (1 + (state.character === 'frost' ? 1 : 0) + (has(state, 'frostCrown') ? 1 : 0)) - resist);
       stillTarget.countdown += result.delayed;
     }
   }
 
   const dealtTotal = result.hits.reduce((sum, hit) => sum + hit.damage, 0);
-  const heal = amount('heal', has(state, 'deepFlask') ? 3 : 2) + (has(state, 'vampiricVial') ? Math.floor(dealtTotal / 5) : 0);
+  const healEach = 2 + (state.character === 'venom' ? 1 : 0) + (has(state, 'deepFlask') ? 1 : 0);
+  const heal = Math.round(weighted.heal * healEach) + (has(state, 'vampiricVial') ? Math.floor(dealtTotal / 5) : 0);
   result.healed = Math.min(heal, state.maxHp - state.hp);
   state.hp += result.healed;
-  result.shielded = amount('ward', has(state, 'bulwark') ? 3 : 2);
+  result.shielded = Math.round(weighted.ward * (has(state, 'bulwark') ? 3 : 2));
   state.shield += result.shielded;
-  result.mana = Math.min(amount('arcane', has(state, 'manaPrism') ? 2 : 1), state.maxMana - state.mana);
+  const charge = (state.character === 'arcane' ? 2 : 1) * (has(state, 'manaPrism') ? 1.5 : 1);
+  result.mana = Math.min(Math.round(weighted.arcane * charge), state.maxMana - state.mana);
   state.mana += result.mana;
   return result;
 }
 
-function addHit(result: TurnResult, uid: number, damage: number, killed: boolean): void {
-  const hit = result.hits.find((h) => h.uid === uid);
+function dealDamage(hits: Hit[], enemy: Enemy, amount: number, affinityKind?: Hit['affinity']): void {
+  const dealt = Math.min(enemy.hp, amount);
+  enemy.hp -= dealt;
+  const hit = hits.find((h) => h.uid === enemy.uid);
   if (hit) {
-    hit.damage += damage;
-    hit.killed ||= killed;
+    hit.damage += dealt;
+    hit.killed ||= enemy.hp <= 0;
   } else {
-    result.hits.push({ uid, damage, killed });
+    hits.push({ uid: enemy.uid, damage: dealt, killed: enemy.hp <= 0, affinity: affinityKind });
   }
 }
 
-export function burstReady(state: RunState): boolean {
+// --- Abilities ---------------------------------------------------------------------------------
+
+export function abilityReady(state: RunState): boolean {
   return state.mana >= state.maxMana && alive(state).length > 0;
 }
 
-export function burstDamage(state: RunState): number {
-  const base = 10 + 2 * state.floor;
-  return Math.round(base * (has(state, 'philosophersStone') ? 1.5 : 1));
+/** The ability's base power: it grows with the area. */
+export function abilityPower(state: RunState): number {
+  const base = { fire: 26, frost: 9, venom: 9, arcane: 14 }[state.character];
+  const growth = { fire: 12, frost: 4, venom: 5, arcane: 6 }[state.character];
+  return Math.round((base + growth * state.area) * (has(state, 'philosophersStone') ? 1.5 : 1));
 }
 
-/** Spends a full Arcane gauge to hit every enemy. Doesn't use up your turn. */
-export function arcaneBurst(state: RunState): TurnResult['hits'] {
-  if (!burstReady(state)) return [];
+/** Uses the character's special ability. It doesn't use up your turn. */
+export function useAbility(state: RunState): AbilityResult {
+  const result: AbilityResult = { hits: [], poisoned: [], delayed: 0 };
+  if (!abilityReady(state)) return result;
   state.mana = 0;
-  const damage = burstDamage(state);
-  return alive(state).map((enemy) => {
-    const dealt = Math.min(enemy.hp, damage);
-    enemy.hp -= dealt;
-    return { uid: enemy.uid, damage: dealt, killed: enemy.hp <= 0 };
-  });
+  const power = abilityPower(state);
+  const element = state.character;
+  const strike = (enemy: Enemy, amount: number) => {
+    const { multiplier, kind } = affinity(state, enemy, element);
+    dealDamage(result.hits, enemy, Math.round(amount * multiplier), kind);
+  };
+  switch (element) {
+    case 'fire': {
+      const enemy = target(state);
+      if (enemy) strike(enemy, power);
+      break;
+    }
+    case 'frost':
+      for (const enemy of alive(state)) {
+        strike(enemy, power);
+        if (enemy.hp > 0) enemy.countdown += 2;
+      }
+      result.delayed = 2;
+      break;
+    case 'venom':
+      for (const enemy of alive(state)) {
+        const amount = Math.round(power * affinity(state, enemy, 'venom').multiplier);
+        enemy.poison += amount;
+        result.poisoned.push({ uid: enemy.uid, amount });
+      }
+      break;
+    case 'arcane':
+      for (const enemy of alive(state)) strike(enemy, power);
+      break;
+  }
+  if (!alive(state).some((e) => e.uid === state.targetUid)) state.targetUid = alive(state)[0]?.uid ?? 0;
+  return result;
 }
 
 /**
@@ -242,7 +383,7 @@ export function enemyTurn(state: RunState): EnemyEvent[] {
     enemy.countdown--;
     if (enemy.countdown > 0) continue;
     enemy.countdown = enemy.interval;
-    const damage = Math.max(0, enemy.attack - (has(state, 'thickGlass') ? 1 : 0));
+    const damage = Math.max(0, enemy.attack - (has(state, 'thickGlass') ? 2 : 0));
     const blocked = Math.min(state.shield, damage);
     state.shield -= blocked;
     state.hp -= damage - blocked;
@@ -258,34 +399,184 @@ export function enemyTurn(state: RunState): EnemyEvent[] {
   return events;
 }
 
-export const won = (state: RunState) => alive(state).length === 0;
-export const lost = (state: RunState) => state.hp <= 0;
+// --- Rewards, shops, rests and events ----------------------------------------------------------
 
-/** Three choices after a fight: mostly relics you don't have yet, sometimes a rest or more HP. */
-export function rewardChoices(state: RunState, rng: Rng): Reward[] {
-  const relics = shuffled(rng, (Object.keys(RELICS) as RelicId[]).filter((id) => !has(state, id)));
-  const choices: Reward[] = relics.slice(0, 2).map((relic) => ({ type: 'relic', relic }));
-  const third: Reward =
-    state.hp < state.maxHp * 0.6 || relics.length < 3
-      ? { type: 'rest', heal: Math.round(state.maxHp * 0.4) }
-      : rng() < 0.5
-        ? { type: 'vitality', maxHp: 10 }
-        : { type: 'relic', relic: relics[2] };
-  choices.push(third);
-  return choices;
+export function gainGold(state: RunState, amount: number): number {
+  const gained = Math.round(amount * (has(state, 'luckyCoin') ? 1.5 : 1));
+  state.gold += gained;
+  return gained;
 }
 
-/** Applies the chosen reward and sets up the next floor. */
-export function advance(state: RunState, reward: Reward, rng: Rng): void {
-  if (reward.type === 'relic') state.relics.push(reward.relic);
-  if (reward.type === 'vitality') {
-    state.maxHp += reward.maxHp;
-    state.hp += reward.maxHp;
-  }
-  const heal = Math.round(state.maxHp * AFTER_FIGHT_HEAL) + (reward.type === 'rest' ? reward.heal : 0);
-  state.hp = Math.min(state.maxHp, state.hp + heal);
+function unownedRelics(state: RunState, rng: Rng): RelicId[] {
+  return shuffled(rng, (Object.keys(RELICS) as RelicId[]).filter((id) => !has(state, id)));
+}
+
+/** Ends a won fight: gold, and three rewards to choose from. Elites and bosses offer relics. */
+export function finishFight(state: RunState, kind: FightKind, rng: Rng): { gold: number; choices: Reward[] } {
   state.shield = 0;
-  state.floor++;
-  state.enemies = encounter(state.floor, rng);
-  state.targetUid = state.enemies[0].uid;
+  state.mana = 0;
+  state.enemies = [];
+  const gold = gainGold(state, kind === 'boss' ? 60 : kind === 'elite' ? 25 + randomInt(rng, 12) : 8 + randomInt(rng, 7) + 3 * state.area);
+  const relics = unownedRelics(state, rng);
+  const choices: Reward[] =
+    kind === 'fight'
+      ? [
+          // Relics mostly come from elites, bosses, shops and events.
+          ...relics.slice(0, rng() < 0.3 ? 1 : 0).map((relic): Reward => ({ type: 'relic', relic })),
+          ...([
+            { type: 'heal', amount: Math.round(state.maxHp * 0.2) },
+            { type: 'vitality', amount: 4 },
+            { type: 'gold', amount: 20 },
+          ] satisfies Reward[]),
+        ].slice(0, 3)
+      : relics.slice(0, 3).map((relic): Reward => ({ type: 'relic', relic }));
+  if (choices.length === 0) choices.push({ type: 'heal', amount: Math.round(state.maxHp * 0.3) });
+  return { gold, choices };
+}
+
+export function claim(state: RunState, reward: Reward): void {
+  switch (reward.type) {
+    case 'relic':
+      if (!has(state, reward.relic)) state.relics.push(reward.relic);
+      break;
+    case 'heal':
+      state.hp = Math.min(state.maxHp, state.hp + reward.amount);
+      break;
+    case 'vitality':
+      state.maxHp += reward.amount;
+      state.hp += reward.amount;
+      break;
+    case 'gold':
+      gainGold(state, reward.amount);
+      break;
+  }
+}
+
+/** After a boss: on to the next area with a new map, healed halfway. */
+export function nextArea(state: RunState, rng: Rng): void {
+  state.area++;
+  state.map = generateMap(rng);
+  state.position = null;
+  state.visited = [];
+  state.hp = Math.min(state.maxHp, state.hp + Math.round(state.maxHp * 0.5));
+}
+
+export function shopStock(state: RunState, rng: Rng): ShopItem[] {
+  const relics = unownedRelics(state, rng).slice(0, 3);
+  const items: ShopItem[] = relics.map((relic, i) => ({
+    id: `relic-${relic}`,
+    reward: { type: 'relic', relic },
+    price: SHOP_PRICES.relic[i] + 15 * state.area,
+    sold: false,
+  }));
+  items.push({ id: 'heal', reward: { type: 'heal', amount: Math.round(state.maxHp * 0.4) }, price: SHOP_PRICES.heal, sold: false });
+  items.push({ id: 'vitality', reward: { type: 'vitality', amount: 8 }, price: SHOP_PRICES.vitality, sold: false });
+  return items;
+}
+
+export function buy(state: RunState, item: ShopItem): boolean {
+  if (item.sold || state.gold < item.price) return false;
+  state.gold -= item.price;
+  item.sold = true;
+  claim(state, item.reward);
+  return true;
+}
+
+export type RestChoice = 'sleep' | 'train';
+
+export function rest(state: RunState, choice: RestChoice): string {
+  if (choice === 'sleep') {
+    const healed = Math.min(state.maxHp - state.hp, Math.round(state.maxHp * 0.35));
+    state.hp += healed;
+    return `You rest and recover ${healed} HP.`;
+  }
+  state.maxHp += 6;
+  state.hp += 6;
+  return 'You train hard: +6 max HP.';
+}
+
+export function pickEvent(rng: Rng) {
+  return pick(rng, EVENTS);
+}
+
+/** What an event choice does. Choices match the order in content.ts. */
+export function resolveEvent(state: RunState, eventId: string, choice: number, rng: Rng): EventOutcome {
+  const coin = () => rng() < 0.5;
+  const hurt = (amount: number) => {
+    state.hp = Math.max(1, state.hp - amount);
+  };
+  const relic = () => {
+    const found = unownedRelics(state, rng)[0];
+    if (!found) {
+      gainGold(state, 50);
+      return 'a pile of gold instead';
+    }
+    state.relics.push(found);
+    return `the ${RELICS[found].name}`;
+  };
+  switch (`${eventId}:${choice}`) {
+    case 'cauldron:0':
+      if (coin()) {
+        state.maxHp += 8;
+        state.hp += 8;
+        return { text: 'It tastes of starlight. +8 max HP!' };
+      }
+      hurt(8);
+      return { text: 'It burns going down. You lose 8 HP.' };
+    case 'cauldron:1':
+      return { text: `You sell the bottles for ${gainGold(state, 30)} gold.` };
+    case 'alchemist:0':
+      hurt(8);
+      return { text: `The shelf is heavy (−8 HP), but the grateful alchemist gives you ${relic()}.` };
+    case 'alchemist:1':
+      return { text: `You take ${gainGold(state, 45)} gold and leave them to it.` };
+    case 'shrine:0':
+      if (state.gold < 40) return { text: "You don't have enough gold. Nothing happens." };
+      state.gold -= 40;
+      state.hp = state.maxHp;
+      return { text: 'Warmth floods through you. You are fully healed.' };
+    case 'shrine:1':
+      state.maxHp += 4;
+      state.hp += 4;
+      return { text: 'You feel a little sturdier. +4 max HP.' };
+    case 'chest:0':
+      if (coin()) return { text: `The chest is full of coins: ${gainGold(state, 70)} gold!` };
+      return { text: 'The chest bares its teeth. It’s a mimic!', fight: 'elite' };
+    case 'pool:0':
+      hurt(12);
+      return { text: `You come out filthy (−12 HP), holding ${relic()}.` };
+    case 'pool:1':
+      return { text: `You fish out ${gainGold(state, 20)} gold.` };
+    case 'gambler:0':
+      if (state.gold < 30) return { text: '"No coin, no game," the ghost sighs.' };
+      state.gold -= 30;
+      if (coin()) return { text: `You win! The ghost pays out ${gainGold(state, 75)} gold.` };
+      return { text: 'You lose. The ghost cackles and fades away with your 30 gold.' };
+    case 'fountain:0':
+      state.chargedNextFight = true;
+      return { text: 'Power hums in your veins. Your ability will be ready at the start of the next fight.' };
+    case 'fountain:1': {
+      const healed = Math.min(15, state.maxHp - state.hp);
+      state.hp += healed;
+      return { text: `The water is refreshing. You heal ${healed} HP.` };
+    }
+    default:
+      return { text: 'You move on.' };
+  }
+}
+
+/** How a reward is shown on cards and shelves. */
+export function describeReward(reward: Reward): { icon: string; name: string; text: string } {
+  switch (reward.type) {
+    case 'relic': {
+      const relic = RELICS[reward.relic];
+      return { icon: relic.icon, name: relic.name, text: relic.description };
+    }
+    case 'heal':
+      return { icon: '💗', name: 'Healing draught', text: `Heal ${reward.amount} HP.` };
+    case 'vitality':
+      return { icon: '❤️', name: 'Vitality tonic', text: `+${reward.amount} max HP.` };
+    case 'gold':
+      return { icon: '🪙', name: 'Coin purse', text: `${reward.amount} gold.` };
+  }
 }

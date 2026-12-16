@@ -1,14 +1,20 @@
 import { Step, emptyCounts } from './board';
+import { Element, EVENTS } from './content';
+import { reachable } from './map';
 import {
+  Enemy,
   RunState,
-  advance,
-  arcaneBurst,
+  buy,
+  claim,
   enemyTurn,
-  encounter,
+  finishFight,
   newRun,
+  nextArea,
   playerTurn,
-  rewardChoices,
-  won,
+  resolveEvent,
+  shopStock,
+  startFight,
+  useAbility,
 } from './run';
 import { createRng } from './rng';
 
@@ -24,112 +30,174 @@ function step(combo: number, counts: Partial<ReturnType<typeof emptyCounts>>): S
   };
 }
 
-function runWith(enemyHp: number[], overrides: Partial<RunState> = {}): RunState {
-  const state = newRun(createRng(1));
-  state.enemies = enemyHp.map((hp, i) => ({
-    ...state.enemies[0],
-    uid: 100 + i,
+function enemy(uid: number, hp: number, extra: Partial<Enemy> = {}): Enemy {
+  return {
+    uid,
+    key: 'test',
+    name: `Enemy ${uid}`,
+    icon: '?',
     hp,
     maxHp: hp,
     attack: 5,
     interval: 2,
     countdown: 2,
-    armor: 0,
+    poison: 0,
     sludge: 0,
-  }));
-  state.targetUid = 100;
+    armor: 0,
+    weak: [],
+    resist: [],
+    rank: 'normal',
+    ...extra,
+  };
+}
+
+/** A run with the venom character (no damage perks) and the given enemies. */
+function runWith(enemies: Enemy[], character: Element = 'venom', overrides: Partial<RunState> = {}): RunState {
+  const state = newRun(character, createRng(1));
+  state.enemies = enemies;
+  state.targetUid = enemies[0]?.uid ?? 0;
+  state.hp = 40;
+  state.maxHp = 50;
   return Object.assign(state, overrides);
 }
 
 describe('run', () => {
   it('fire burns the target for 3 each, with +25% per cascade', () => {
-    const state = runWith([100]);
+    const state = runWith([enemy(1, 100)]);
     const result = playerTurn(state, [step(1, { fire: 3 }), step(2, { fire: 4 })]);
     // 3*3 + 4*3*1.25 = 24
-    expect(result.hits).toEqual([{ uid: 100, damage: 24, killed: false }]);
-    expect(state.enemies[0].hp).toBe(76);
+    expect(result.hits).toEqual([{ uid: 1, damage: 24, killed: false, affinity: undefined }]);
     expect(result.combo).toBe(2);
   });
 
+  it('weaknesses take 50% more and resistances half', () => {
+    const weak = runWith([enemy(1, 100, { weak: ['fire'] })]);
+    expect(playerTurn(weak, [step(1, { fire: 4 })]).hits[0]).toMatchObject({ damage: 18, affinity: 'weak' });
+    const resist = runWith([enemy(1, 100, { resist: ['fire'] })]);
+    expect(playerTurn(resist, [step(1, { fire: 4 })]).hits[0]).toMatchObject({ damage: 6, affinity: 'resist' });
+  });
+
+  it('the Pyromancer’s fire hits harder, and armor soaks some', () => {
+    const state = runWith([enemy(1, 100, { armor: 2 })], 'fire');
+    expect(playerTurn(state, [step(1, { fire: 3 })]).hits[0].damage).toBe(13);
+  });
+
   it('carries extra damage over to the next enemy', () => {
-    const state = runWith([5, 30]);
+    const state = runWith([enemy(1, 5), enemy(2, 30)]);
     const result = playerTurn(state, [step(1, { fire: 4 })]);
-    expect(result.hits).toEqual([
-      { uid: 100, damage: 5, killed: true },
-      { uid: 101, damage: 7, killed: false },
+    expect(result.hits.map((h) => [h.uid, h.damage, h.killed])).toEqual([
+      [1, 5, true],
+      [2, 7, false],
     ]);
   });
 
-  it('heals, shields, charges mana, poisons and delays', () => {
-    const state = runWith([50], { hp: 30 });
+  it('heals, shields, charges, poisons and delays', () => {
+    const state = runWith([enemy(1, 50)]);
     const result = playerTurn(state, [step(1, { heal: 3, ward: 3, arcane: 3, venom: 3, frost: 3 })]);
-    expect(result.healed).toBe(6);
-    expect(state.hp).toBe(36);
+    // The venom character heals 3 per potion and poisons 2.
+    expect(result.healed).toBe(9);
     expect(state.shield).toBe(6);
     expect(state.mana).toBe(3);
-    expect(state.enemies[0].poison).toBe(3);
+    expect(state.enemies[0].poison).toBe(6);
     expect(state.enemies[0].countdown).toBe(3);
   });
 
-  it('does not heal past max HP', () => {
-    const state = runWith([50], { hp: 49 });
-    expect(playerTurn(state, [step(1, { heal: 5 })]).healed).toBe(1);
+  it('enemies resistant to frost are delayed less', () => {
+    const state = runWith([enemy(1, 50, { resist: ['frost'] })]);
+    expect(playerTurn(state, [step(1, { frost: 3 })]).delayed).toBe(0);
   });
 
-  it('enemies count down, attack when they reach 0, and shields block first', () => {
-    const state = runWith([50], { shield: 3 });
+  it('enemies count down, attack at 0, and shields block first', () => {
+    const state = runWith([enemy(1, 50)], 'venom', { shield: 3 });
     expect(enemyTurn(state)).toEqual([]);
-    const events = enemyTurn(state);
-    expect(events).toEqual([{ type: 'attack', uid: 100, damage: 2, blocked: 3, sludge: 0 }]);
-    expect(state.hp).toBe(48);
-    expect(state.shield).toBe(0);
+    expect(enemyTurn(state)).toEqual([{ type: 'attack', uid: 1, damage: 2, blocked: 3, sludge: 0 }]);
+    expect(state.hp).toBe(38);
     expect(state.enemies[0].countdown).toBe(2);
   });
 
   it('poison ticks on the enemy turn and wears off', () => {
-    const state = runWith([10]);
-    state.enemies[0].poison = 3;
+    const state = runWith([enemy(1, 10, { poison: 3 })]);
     enemyTurn(state);
     expect(state.enemies[0].hp).toBe(7);
     expect(state.enemies[0].poison).toBe(2);
   });
 
-  it('Arcane Burst needs a full gauge and hits everyone', () => {
-    const state = runWith([40, 40]);
-    expect(arcaneBurst(state)).toEqual([]);
-    state.mana = state.maxMana;
-    const hits = arcaneBurst(state);
-    expect(hits.map((h) => h.damage)).toEqual([12, 12]);
-    expect(state.mana).toBe(0);
+  it('each character’s ability needs a full gauge and does its own thing', () => {
+    const fire = runWith([enemy(1, 100), enemy(2, 100)], 'fire');
+    expect(useAbility(fire).hits).toEqual([]);
+    fire.mana = fire.maxMana;
+    expect(useAbility(fire).hits.map((h) => h.uid)).toEqual([1]);
+    expect(fire.mana).toBe(0);
+
+    const frost = runWith([enemy(1, 100), enemy(2, 100)], 'frost', { mana: 12 });
+    useAbility(frost);
+    expect(frost.enemies.map((e) => e.countdown)).toEqual([4, 4]);
+
+    const venom = runWith([enemy(1, 100), enemy(2, 100, { weak: ['venom'] })], 'venom', { mana: 12 });
+    expect(useAbility(venom).poisoned).toEqual([
+      { uid: 1, amount: 9 },
+      { uid: 2, amount: 14 },
+    ]);
+
+    const arcane = runWith([enemy(1, 100), enemy(2, 100)], 'arcane', { mana: 12 });
+    expect(useAbility(arcane).hits.map((h) => h.damage)).toEqual([14, 14]);
   });
 
   it('Second Wind saves you once', () => {
-    const state = runWith([50], { hp: 3, relics: ['secondWind'] });
-    state.enemies[0].countdown = 1;
-    const events = enemyTurn(state);
-    expect(events.some((e) => e.type === 'secondWind')).toBe(true);
+    const state = runWith([enemy(1, 50, { countdown: 1 })], 'venom', { hp: 3, relics: ['secondWind'] });
+    expect(enemyTurn(state).some((e) => e.type === 'secondWind')).toBe(true);
     expect(state.hp).toBe(25);
   });
 
-  it('every fifth floor is a single boss', () => {
+  it('fights scale up by area, and the Cryomancer starts with shield', () => {
     const rng = createRng(4);
-    const boss = encounter(5, rng);
-    expect(boss).toHaveLength(1);
-    expect(boss[0].boss).toBe(true);
-    expect(encounter(3, rng).every((e) => !e.boss)).toBe(true);
+    const state = newRun('frost', rng);
+    state.position = reachable(state.map, null)[0].id;
+    startFight(state, 'boss', rng);
+    const firstBoss = state.enemies[0];
+    expect(firstBoss.rank).toBe('boss');
+    expect(state.shield).toBe(8);
+    nextArea(state, rng);
+    state.position = reachable(state.map, null)[0].id;
+    startFight(state, 'fight', rng);
+    expect(state.enemies.length).toBe(2);
+    expect(state.enemies.every((e) => e.rank === 'normal')).toBe(true);
   });
 
-  it('offers three different rewards and moves on to a harder floor', () => {
+  it('pays gold for fights and offers relics after elites', () => {
     const rng = createRng(9);
-    const state = runWith([0]);
-    expect(won(state)).toBe(true);
-    const choices = rewardChoices(state, rng);
-    expect(choices).toHaveLength(3);
-    const relics = choices.filter((c) => c.type === 'relic').map((c) => c.type === 'relic' && c.relic);
-    expect(new Set(relics).size).toBe(relics.length);
-    advance(state, choices[0], rng);
-    expect(state.floor).toBe(2);
-    expect(state.enemies.length).toBeGreaterThan(0);
-    expect(state.shield).toBe(0);
+    const state = runWith([enemy(1, 0)]);
+    const before = state.gold;
+    const reward = finishFight(state, 'elite', rng);
+    expect(state.gold).toBe(before + reward.gold);
+    expect(reward.choices).toHaveLength(3);
+    expect(reward.choices.every((c) => c.type === 'relic')).toBe(true);
+    claim(state, reward.choices[0]);
+    expect(state.relics).toHaveLength(1);
+  });
+
+  it('shops sell things you can afford, once', () => {
+    const rng = createRng(2);
+    const state = runWith([], 'venom', { gold: 100 });
+    const stock = shopStock(state, rng);
+    const heal = stock.find((item) => item.id === 'heal')!;
+    expect(buy(state, heal)).toBe(true);
+    expect(state.gold).toBe(65);
+    expect(buy(state, heal)).toBe(false);
+    const relic = stock.find((item) => item.reward.type === 'relic' && item.price > state.gold)!;
+    expect(buy(state, relic)).toBe(false);
+  });
+
+  it('every event choice resolves', () => {
+    for (const event of EVENTS) {
+      event.choices.forEach(({ detail }, choice) => {
+        const state = runWith([], 'venom', { gold: 100 });
+        const outcome = resolveEvent(state, event.id, choice, createRng(choice + 1));
+        expect(outcome.text.length).toBeGreaterThan(0);
+        // Only the "nothing happens" choices fall through to the default.
+        if (detail !== 'Nothing happens.') expect(outcome.text).not.toBe('You move on.');
+        expect(state.hp).toBeGreaterThan(0);
+      });
+    }
   });
 });

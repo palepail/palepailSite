@@ -1,0 +1,23 @@
+.scene-icon {
+  font-size: 3rem;
+  line-height: 1.2;
+}
+
+.choices {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.choice {
+  align-items: flex-start;
+  text-align: left;
+  padding: 0.6rem 0.9rem;
+}
+
+.outcome {
+  padding: 0.6rem 0.9rem;
+  border-left: 3px solid #ffd47a;
+  background: rgba(255, 212, 122, 0.08);
+  text-align: left;
+}

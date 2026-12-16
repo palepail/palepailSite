@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { Board, Cell, Special, Step, Tile, TileKind } from './board';
 import { POTIONS } from './content';
+import { Effects } from './effects';
 
 /** Spacing between cells, in scene units. */
 const S = 1;
@@ -23,13 +24,6 @@ interface Tween {
   resolve: () => void;
 }
 
-interface Burst {
-  points: THREE.Points;
-  velocities: Float32Array;
-  age: number;
-  life: number;
-}
-
 const easeOutCubic = (t: number) => 1 - (1 - t) ** 3;
 const easeInQuad = (t: number) => t * t;
 const easeOutBack = (t: number) => 1 + 2.2 * (t - 1) ** 3 + 1.2 * (t - 1) ** 2;
@@ -50,10 +44,10 @@ export class BoardRenderer {
   private readonly selectRing: THREE.Mesh;
   private readonly cursorRing: THREE.Mesh;
   private backdrop?: THREE.Mesh;
+  private readonly effects: Effects;
 
   private readonly objects = new Map<number, PotionObject>();
   private tweens: Tween[] = [];
-  private bursts: Burst[] = [];
   private readonly timer = new THREE.Timer();
   private readonly resizeObserver: ResizeObserver;
   private readonly raycaster = new THREE.Raycaster();
@@ -101,6 +95,9 @@ export class BoardRenderer {
     this.boardGroup.rotation.x = -0.32;
     this.boardGroup.add(this.tileGroup, this.fxGroup);
     this.scene.add(this.boardGroup);
+    // The camera carries the screen-flash plane, so it has to be in the scene.
+    this.scene.add(this.camera);
+    this.effects = new Effects(this.fxGroup, this.camera);
 
     this.pickPlane = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), new THREE.MeshBasicMaterial({ visible: false }));
     this.pickPlane.position.z = TILE_Z;
@@ -196,24 +193,35 @@ export class BoardRenderer {
 
   /** Animates one step of a swap: clears, new specials, then falls and refills. */
   async playStep(step: Step): Promise<void> {
-    for (const { tile } of step.upgraded) {
+    // A match of 4 makes a volatile, 5+ an elixir: celebrate, more for the elixir.
+    for (const { tile, cell } of step.upgraded) {
       const object = this.objects.get(tile.id);
-      if (object) {
-        this.setSpecial(object, tile.special);
-        void this.pop(object, 1.35);
-      }
+      if (!object) continue;
+      this.setSpecial(object, tile.special);
+      void this.pop(object, tile.special === 'elixir' ? 1.7 : 1.4);
+      this.effects.celebrate(this.position(cell), tile.kind, tile.special);
+      this.shake(tile.special === 'elixir' ? 0.22 : 0.08);
     }
-    const lines = step.cleared.filter((c) => c.tile.special === 'volatile');
-    for (const { cell } of lines) this.flashLines(cell);
-    if (step.triggered.includes('elixir')) this.shake(0.12);
-    if (lines.length) this.shake(0.08);
+
+    // Specials going off.
+    for (const { cell } of step.cleared.filter((c) => c.tile.special === 'volatile')) {
+      this.effects.crossBeams(this.position(cell), this.cols * S, this.rows * S, TILE_Z + 0.3);
+      this.shake(0.1);
+    }
+    for (const source of step.cleared.filter((c) => c.tile.special === 'elixir')) {
+      const targets = step.cleared
+        .filter((c) => c.cause === 'elixir' && c !== source)
+        .map((c) => this.position(c.cell));
+      this.effects.arcs(this.position(source.cell), targets, source.tile.kind);
+      this.shake(0.16);
+    }
 
     await Promise.all(
-      step.cleared.map(({ tile, cell }, i) => {
+      step.cleared.map(({ tile }, i) => {
         const object = this.objects.get(tile.id);
         if (!object) return Promise.resolve();
         this.objects.delete(tile.id);
-        return this.wait(i * 12).then(() => this.vanish(object, cell));
+        return this.wait(i * 12).then(() => this.vanish(object));
       }),
     );
 
@@ -251,7 +259,7 @@ export class BoardRenderer {
     for (const [id, object] of this.objects) {
       if (present.has(id)) continue;
       this.objects.delete(id);
-      work.push(this.vanish(object, null));
+      work.push(this.vanish(object));
     }
     await Promise.all(work);
   }
@@ -265,6 +273,7 @@ export class BoardRenderer {
   dispose(): void {
     this.renderer.setAnimationLoop(null);
     this.resizeObserver.disconnect();
+    this.effects.dispose();
     this.canvas.removeEventListener('pointerdown', this.onPointerDown);
     this.canvas.removeEventListener('pointermove', this.onPointerMove);
     this.canvas.removeEventListener('pointerup', this.onPointerUp);
@@ -503,37 +512,7 @@ export class BoardRenderer {
       }
     }
 
-    this.bursts = this.bursts.filter((burst) => {
-      burst.age += dt;
-      const positions = burst.points.geometry.getAttribute('position') as THREE.BufferAttribute;
-      for (let i = 0; i < positions.count; i++) {
-        burst.velocities[i * 3 + 1] -= 6 * dt;
-        positions.setXYZ(
-          i,
-          positions.getX(i) + burst.velocities[i * 3] * dt,
-          positions.getY(i) + burst.velocities[i * 3 + 1] * dt,
-          positions.getZ(i) + burst.velocities[i * 3 + 2] * dt,
-        );
-      }
-      positions.needsUpdate = true;
-      (burst.points.material as THREE.PointsMaterial).opacity = Math.max(0, 1 - burst.age / burst.life);
-      if (burst.age < burst.life) return true;
-      this.fxGroup.remove(burst.points);
-      burst.points.geometry.dispose();
-      (burst.points.material as THREE.Material).dispose();
-      return false;
-    });
-
-    for (const line of [...this.fxGroup.children]) {
-      if (!line.userData['line']) continue;
-      const material = (line as THREE.Mesh).material as THREE.MeshBasicMaterial;
-      material.opacity -= dt * 2.5;
-      if (material.opacity <= 0) {
-        this.fxGroup.remove(line);
-        (line as THREE.Mesh).geometry.dispose();
-        material.dispose();
-      }
-    }
+    this.effects.update(dt);
 
     this.camera.position.copy(this.cameraBase);
     if (this.shakeAmount > 0.001) {
@@ -577,65 +556,16 @@ export class BoardRenderer {
     });
   }
 
-  private vanish(object: PotionObject, cell: Cell | null): Promise<void> {
+  private vanish(object: PotionObject): Promise<void> {
     object.body.userData['popping'] = true;
-    const color = object.tile.kind === 'sludge' ? '#6b7a4e' : POTIONS[object.tile.kind].color;
-    this.burst(object.root.position, color, object.special !== 'none' ? 26 : 14);
+    this.effects.burst(object.root.position, object.tile.kind, object.special !== 'none' ? 2 : 1);
     const start = object.body.scale.x;
     return this.tween(220, (t) => {
       object.body.scale.setScalar(Math.max(0.01, start * (1 + 0.4 * t) * (1 - easeInQuad(t))));
       object.body.rotation.z = t * 2;
     }).then(() => {
       this.tileGroup.remove(object.root);
-      void cell;
     });
-  }
-
-  private burst(at: THREE.Vector3, color: string, count: number): void {
-    const positions = new Float32Array(count * 3);
-    const velocities = new Float32Array(count * 3);
-    for (let i = 0; i < count; i++) {
-      positions.set([at.x, at.y, at.z], i * 3);
-      const angle = Math.random() * Math.PI * 2;
-      const speed = 1.5 + Math.random() * 2.5;
-      velocities.set([Math.cos(angle) * speed, Math.sin(angle) * speed + 1.5, Math.random() * 2], i * 3);
-    }
-    const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-    const points = new THREE.Points(
-      geometry,
-      new THREE.PointsMaterial({
-        color,
-        size: 0.14,
-        map: this.glowTexture,
-        transparent: true,
-        depthWrite: false,
-        blending: THREE.AdditiveBlending,
-      }),
-    );
-    this.fxGroup.add(points);
-    this.bursts.push({ points, velocities, age: 0, life: 0.7 });
-  }
-
-  /** The bright cross a volatile potion leaves along its row and column. */
-  private flashLines(cell: Cell): void {
-    const center = this.position(cell);
-    for (const horizontal of [true, false]) {
-      const length = (horizontal ? this.cols : this.rows) * S;
-      const line = new THREE.Mesh(
-        new THREE.PlaneGeometry(horizontal ? length : 0.5, horizontal ? 0.5 : length),
-        new THREE.MeshBasicMaterial({
-          color: 0xfff6c0,
-          transparent: true,
-          opacity: 0.9,
-          depthWrite: false,
-          blending: THREE.AdditiveBlending,
-        }),
-      );
-      line.position.set(horizontal ? 0 : center.x, horizontal ? center.y : 0, TILE_Z + 0.3);
-      line.userData['line'] = true;
-      this.fxGroup.add(line);
-    }
   }
 
   private cellOf(object: PotionObject): string {

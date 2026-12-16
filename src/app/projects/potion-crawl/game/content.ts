@@ -1,8 +1,17 @@
 import { PotionKind } from './board';
 
+/** The four potions that deal damage. Each enemy is weak to some and resists others. */
+export const ELEMENTS = ['fire', 'frost', 'venom', 'arcane'] as const;
+export type Element = (typeof ELEMENTS)[number];
+
+/** Damage multipliers against an enemy weak to, or resistant to, an element. */
+export const WEAK = 1.5;
+export const RESIST = 0.5;
+
 export interface PotionInfo {
   kind: PotionKind;
   name: string;
+  icon: string;
   color: string;
   /** Each potion has its own bottle, so they're told apart without colour. */
   shape: string;
@@ -10,13 +19,67 @@ export interface PotionInfo {
 }
 
 export const POTIONS: Record<PotionKind, PotionInfo> = {
-  fire: { kind: 'fire', shape: 'Round flask', name: 'Fire', color: '#ff5b3a', effect: 'Burns your target for 3 damage each' },
-  frost: { kind: 'frost', shape: 'Tall vial', name: 'Frost', color: '#4fc8ff', effect: '1 damage each; a match of 3+ delays the target’s attack a turn' },
-  venom: { kind: 'venom', shape: 'Cone flask', name: 'Venom', color: '#7fdc4a', effect: 'Poisons your target: it loses that much HP each turn, 1 less each time' },
-  heal: { kind: 'heal', shape: 'Square bottle', name: 'Healing', color: '#ff7ab8', effect: 'Heals you 2 each' },
-  ward: { kind: 'ward', shape: 'Crystal', name: 'Ward', color: '#ffd24a', effect: '2 shield each, which blocks enemy damage' },
-  arcane: { kind: 'arcane', shape: 'Teardrop', name: 'Arcane', color: '#b18cff', effect: 'Charges your Arcane Burst, which hits every enemy' },
+  fire: { kind: 'fire', name: 'Fire', icon: '🔥', shape: 'Round flask', color: '#ff5b3a', effect: 'Burns your target for 3 damage each.' },
+  frost: { kind: 'frost', name: 'Frost', icon: '❄️', shape: 'Tall vial', color: '#4fc8ff', effect: '1 damage each. A match of 3+ delays the target’s attack a turn.' },
+  venom: { kind: 'venom', name: 'Venom', icon: '🐍', shape: 'Cone flask', color: '#7fdc4a', effect: 'Poisons your target 1 each: it loses that much HP per turn, 1 less each time.' },
+  arcane: { kind: 'arcane', name: 'Arcane', icon: '🔮', shape: 'Teardrop', color: '#b18cff', effect: '2 damage each, and charges your special ability.' },
+  heal: { kind: 'heal', name: 'Healing', icon: '💗', shape: 'Square bottle', color: '#ff7ab8', effect: 'Heals you 2 each.' },
+  ward: { kind: 'ward', name: 'Ward', icon: '🛡️', shape: 'Crystal', color: '#ffd24a', effect: '2 shield each. Shield blocks enemy damage.' },
 };
+
+// --- Characters --------------------------------------------------------------------------------
+
+export interface Character {
+  element: Element;
+  name: string;
+  title: string;
+  icon: string;
+  hp: number;
+  /** What they're best at, shown on the character select. */
+  perks: string[];
+  ability: { name: string; description: string };
+}
+
+export const CHARACTERS: Record<Element, Character> = {
+  fire: {
+    element: 'fire',
+    name: 'Ember',
+    title: 'Pyromancer',
+    icon: '🧙‍♀️',
+    hp: 45,
+    perks: ['Fire potions deal 5 damage instead of 3.', 'Low HP: win fights quickly.'],
+    ability: { name: 'Fireball', description: 'Huge fire damage to your target, ignoring armor.' },
+  },
+  frost: {
+    element: 'frost',
+    name: 'Rime',
+    title: 'Cryomancer',
+    icon: '🧝',
+    hp: 60,
+    perks: ['Frost deals 2 and delays attacks an extra turn.', 'Starts every fight with 8 shield.'],
+    ability: { name: 'Blizzard', description: 'Frost damage to every enemy and delays all their attacks 2 turns.' },
+  },
+  venom: {
+    element: 'venom',
+    name: 'Thorn',
+    title: 'Venomancer',
+    icon: '🧌',
+    hp: 52,
+    perks: ['Venom poisons 2 per potion instead of 1.', 'Healing potions heal 3 instead of 2.'],
+    ability: { name: 'Plague', description: 'Heavily poisons every enemy.' },
+  },
+  arcane: {
+    element: 'arcane',
+    name: 'Vex',
+    title: 'Arcanist',
+    icon: '🧙',
+    hp: 40,
+    perks: ['Arcane deals 3 damage instead of 2.', 'Charges the special ability twice as fast.'],
+    ability: { name: 'Arcane Storm', description: 'Arcane damage to every enemy.' },
+  },
+};
+
+// --- Enemies -----------------------------------------------------------------------------------
 
 export interface EnemyTemplate {
   key: string;
@@ -26,36 +89,78 @@ export interface EnemyTemplate {
   attack: number;
   /** Turns between attacks. */
   interval: number;
+  weak?: Element[];
+  resist?: Element[];
   /** Potions it turns to sludge when it attacks. */
   sludge?: number;
   /** Damage it ignores from each of your turns. */
   armor?: number;
-  boss?: boolean;
 }
 
-/** Enemies by the floor they start appearing on. */
-export const ENEMIES: (EnemyTemplate & { from: number })[] = [
-  { key: 'bat', name: 'Cave Bat', icon: '🦇', hp: 12, attack: 2, interval: 1, from: 1 },
-  { key: 'slime', name: 'Bog Slime', icon: '🟢', hp: 20, attack: 3, interval: 2, from: 1 },
-  { key: 'rat', name: 'Cellar Rat', icon: '🐀', hp: 15, attack: 4, interval: 2, from: 1 },
-  { key: 'spore', name: 'Sporecap', icon: '🍄', hp: 24, attack: 3, interval: 2, sludge: 1, from: 3 },
-  { key: 'imp', name: 'Ember Imp', icon: '👺', hp: 22, attack: 7, interval: 3, from: 3 },
-  { key: 'spider', name: 'Vial Spider', icon: '🕷️', hp: 22, attack: 5, interval: 2, from: 4 },
-  { key: 'wraith', name: 'Bottle Wraith', icon: '👻', hp: 30, attack: 5, interval: 2, sludge: 2, from: 7 },
-  { key: 'golem', name: 'Clay Golem', icon: '🗿', hp: 44, attack: 10, interval: 4, armor: 2, from: 7 },
+export interface Area {
+  name: string;
+  description: string;
+  enemies: EnemyTemplate[];
+  elites: EnemyTemplate[];
+  boss: EnemyTemplate;
+}
+
+/** Stats are for the first area; later areas scale them up (see run.ts). */
+export const AREAS: Area[] = [
+  {
+    name: 'The Cellar',
+    description: 'Damp shelves of forgotten brews, and the vermin that drink them.',
+    enemies: [
+      { key: 'bat', name: 'Cave Bat', icon: '🦇', hp: 16, attack: 3, interval: 1, weak: ['arcane'], resist: ['venom'] },
+      { key: 'slime', name: 'Bog Slime', icon: '🟢', hp: 26, attack: 4, interval: 2, weak: ['fire'], resist: ['venom'] },
+      { key: 'rat', name: 'Cellar Rat', icon: '🐀', hp: 20, attack: 5, interval: 2, weak: ['venom'] },
+      { key: 'spore', name: 'Sporecap', icon: '🍄', hp: 28, attack: 4, interval: 2, sludge: 1, weak: ['fire'], resist: ['frost'] },
+    ],
+    elites: [
+      { key: 'ratking', name: 'Rat King', icon: '🐁', hp: 60, attack: 8, interval: 2, weak: ['frost'], resist: ['venom'] },
+      { key: 'ooze', name: 'Great Ooze', icon: '🫠', hp: 75, attack: 6, interval: 2, sludge: 2, weak: ['fire', 'arcane'], resist: ['venom', 'frost'] },
+    ],
+    boss: { key: 'cauldron', name: 'Cauldron King', icon: '👑', hp: 150, attack: 10, interval: 3, sludge: 3, weak: ['frost'], resist: ['fire'] },
+  },
+  {
+    name: 'The Flooded Crypt',
+    description: 'Cracked vials leak into still water. Something stirs beneath.',
+    enemies: [
+      { key: 'imp', name: 'Ember Imp', icon: '👺', hp: 24, attack: 7, interval: 3, weak: ['frost'], resist: ['fire'] },
+      { key: 'spider', name: 'Vial Spider', icon: '🕷️', hp: 24, attack: 5, interval: 2, weak: ['fire'], resist: ['venom'] },
+      { key: 'wraith', name: 'Bottle Wraith', icon: '👻', hp: 30, attack: 5, interval: 2, sludge: 2, weak: ['arcane'], resist: ['venom', 'frost'] },
+      { key: 'wisp', name: 'Frost Wisp', icon: '💠', hp: 22, attack: 4, interval: 1, weak: ['fire'], resist: ['frost'] },
+    ],
+    elites: [
+      { key: 'golem', name: 'Clay Golem', icon: '🗿', hp: 70, attack: 11, interval: 3, armor: 3, weak: ['frost'], resist: ['venom'] },
+      { key: 'lich', name: 'Drowned Lich', icon: '💀', hp: 60, attack: 7, interval: 2, sludge: 2, weak: ['fire'], resist: ['frost', 'arcane'] },
+    ],
+    boss: { key: 'witch', name: 'Hex Witch', icon: '🧙‍♂️', hp: 140, attack: 8, interval: 2, sludge: 3, armor: 1, weak: ['venom'], resist: ['arcane'] },
+  },
+  {
+    name: "The Alchemist's Sanctum",
+    description: 'The heart of the laboratory, where the great work went wrong.',
+    enemies: [
+      { key: 'mercury', name: 'Quicksilver', icon: '🪩', hp: 30, attack: 6, interval: 2, weak: ['frost'], resist: ['arcane'] },
+      { key: 'homunculus', name: 'Homunculus', icon: '🧟', hp: 34, attack: 8, interval: 3, weak: ['arcane'], resist: ['venom'] },
+      { key: 'shade', name: 'Shade', icon: '🌑', hp: 26, attack: 5, interval: 1, sludge: 1, weak: ['fire'], resist: ['frost'] },
+      { key: 'glass', name: 'Glass Golem', icon: '🧊', hp: 38, attack: 9, interval: 3, armor: 2, weak: ['fire'], resist: ['frost'] },
+    ],
+    elites: [
+      { key: 'chimera', name: 'Gilded Chimera', icon: '🦁', hp: 85, attack: 12, interval: 3, weak: ['venom'], resist: ['fire'] },
+      { key: 'eye', name: 'Watching Eye', icon: '👁️', hp: 70, attack: 6, interval: 1, weak: ['arcane'], resist: ['venom'] },
+    ],
+    boss: { key: 'drake', name: 'Alembic Drake', icon: '🐉', hp: 180, attack: 15, interval: 3, armor: 2, sludge: 2, weak: ['frost'], resist: ['fire'] },
+  },
 ];
 
-/** A boss guards every fifth floor, cycling through these. */
-export const BOSSES: EnemyTemplate[] = [
-  { key: 'cauldron', name: 'Cauldron King', icon: '👑', hp: 110, attack: 9, interval: 3, sludge: 3, boss: true },
-  { key: 'witch', name: 'Hex Witch', icon: '🧙', hp: 100, attack: 6, interval: 2, sludge: 2, armor: 1, boss: true },
-  { key: 'drake', name: 'Alembic Drake', icon: '🐉', hp: 150, attack: 14, interval: 4, armor: 2, boss: true },
-];
+// --- Relics ------------------------------------------------------------------------------------
 
 export type RelicId =
   | 'emberCore'
   | 'frostCrown'
   | 'viperFang'
+  | 'runeStone'
   | 'bulwark'
   | 'manaPrism'
   | 'cascadeCharm'
@@ -64,7 +169,9 @@ export type RelicId =
   | 'thickGlass'
   | 'secondWind'
   | 'philosophersStone'
-  | 'deepFlask';
+  | 'deepFlask'
+  | 'luckyCoin'
+  | 'prism';
 
 export interface Relic {
   id: RelicId;
@@ -76,14 +183,118 @@ export interface Relic {
 export const RELICS: Record<RelicId, Relic> = {
   emberCore: { id: 'emberCore', name: 'Ember Core', icon: '🔥', description: 'Fire potions deal +1 damage.' },
   frostCrown: { id: 'frostCrown', name: 'Frost Crown', icon: '❄️', description: 'Frost matches delay attacks by 1 more turn.' },
-  viperFang: { id: 'viperFang', name: 'Viper Fang', icon: '🐍', description: 'Venom potions poison twice as much.' },
+  viperFang: { id: 'viperFang', name: 'Viper Fang', icon: '🐍', description: 'Venom potions poison +1.' },
+  runeStone: { id: 'runeStone', name: 'Rune Stone', icon: '🪨', description: 'Arcane potions deal +1 damage.' },
   bulwark: { id: 'bulwark', name: 'Bulwark', icon: '🛡️', description: 'Ward potions give +1 shield.' },
-  manaPrism: { id: 'manaPrism', name: 'Mana Prism', icon: '🔮', description: 'Arcane potions charge twice as fast.' },
+  manaPrism: { id: 'manaPrism', name: 'Mana Prism', icon: '🔮', description: 'Arcane potions charge your ability 50% faster.' },
   cascadeCharm: { id: 'cascadeCharm', name: 'Cascade Charm', icon: '🌊', description: 'Each cascade multiplies effects by +50% instead of +25%.' },
   volatileGlove: { id: 'volatileGlove', name: 'Volatile Glove', icon: '🧤', description: 'Specials going off deal 4 damage to every enemy.' },
   vampiricVial: { id: 'vampiricVial', name: 'Vampiric Vial', icon: '🩸', description: 'Heal 1 for every 5 damage you deal.' },
-  thickGlass: { id: 'thickGlass', name: 'Thick Glass', icon: '🧱', description: 'Enemy attacks deal 1 less damage.' },
+  thickGlass: { id: 'thickGlass', name: 'Thick Glass', icon: '🧱', description: 'Enemy attacks deal 2 less damage.' },
   secondWind: { id: 'secondWind', name: 'Second Wind', icon: '🪽', description: 'Once per run, survive a killing blow with half your HP.' },
-  philosophersStone: { id: 'philosophersStone', name: "Philosopher's Stone", icon: '💎', description: 'Arcane Burst deals 50% more damage.' },
-  deepFlask: { id: 'deepFlask', name: 'Deep Flask', icon: '🧪', description: 'Healing potions heal 3 instead of 2.' },
+  philosophersStone: { id: 'philosophersStone', name: "Philosopher's Stone", icon: '💎', description: 'Your special ability is 50% stronger.' },
+  deepFlask: { id: 'deepFlask', name: 'Deep Flask', icon: '🧪', description: 'Healing potions heal +1.' },
+  luckyCoin: { id: 'luckyCoin', name: 'Lucky Coin', icon: '🪙', description: 'Gain 50% more gold.' },
+  prism: { id: 'prism', name: 'Split Prism', icon: '🌈', description: 'Hitting a weakness deals double damage instead of +50%.' },
 };
+
+// --- Shops -------------------------------------------------------------------------------------
+
+export const SHOP_PRICES = {
+  relic: [90, 115, 140],
+  heal: 35,
+  vitality: 60,
+};
+
+// --- Events ------------------------------------------------------------------------------------
+
+export interface EventChoice {
+  label: string;
+  /** Shown under the label: the cost or risk. */
+  detail: string;
+}
+
+export interface GameEvent {
+  id: string;
+  title: string;
+  icon: string;
+  text: string;
+  choices: EventChoice[];
+}
+
+/** Random encounters on the map. What each choice does is in run.ts (`resolveEvent`). */
+export const EVENTS: GameEvent[] = [
+  {
+    id: 'cauldron',
+    title: 'Bubbling Cauldron',
+    icon: '⚗️',
+    text: 'An unattended cauldron bubbles away, giving off a sweet, strange smell.',
+    choices: [
+      { label: 'Drink deeply', detail: 'Half the time +8 max HP; otherwise lose 8 HP.' },
+      { label: 'Bottle some to sell', detail: 'Gain 30 gold.' },
+      { label: 'Leave it', detail: 'Nothing happens.' },
+    ],
+  },
+  {
+    id: 'alchemist',
+    title: 'Trapped Alchemist',
+    icon: '🧑‍🔬',
+    text: 'An old alchemist is pinned under a fallen shelf. "Help me, and I\'ll make it worth your while!"',
+    choices: [
+      { label: 'Lift the shelf', detail: 'Lose 8 HP. Gain a relic.' },
+      { label: 'Take their purse', detail: 'Gain 45 gold.' },
+      { label: 'Walk on', detail: 'Nothing happens.' },
+    ],
+  },
+  {
+    id: 'shrine',
+    title: 'Dusty Shrine',
+    icon: '🕯️',
+    text: 'A small shrine to a forgotten patron of brewers. A bowl waits for offerings.',
+    choices: [
+      { label: 'Offer 40 gold', detail: 'Heal to full HP.' },
+      { label: 'Pray', detail: '+4 max HP.' },
+      { label: 'Leave', detail: 'Nothing happens.' },
+    ],
+  },
+  {
+    id: 'chest',
+    title: 'Ornate Chest',
+    icon: '🧰',
+    text: 'A gilded chest sits alone in the middle of the room. It seems to be… breathing?',
+    choices: [
+      { label: 'Open it', detail: 'Half the time 70 gold; otherwise it’s a mimic and you fight an elite.' },
+      { label: 'Leave it', detail: 'Nothing happens.' },
+    ],
+  },
+  {
+    id: 'pool',
+    title: 'Sludge Pool',
+    icon: '🫧',
+    text: 'Something glints at the bottom of a pool of foul-smelling sludge.',
+    choices: [
+      { label: 'Wade in', detail: 'Lose 12 HP. Gain a relic.' },
+      { label: 'Fish with a stick', detail: 'Gain 20 gold.' },
+    ],
+  },
+  {
+    id: 'gambler',
+    title: 'Ghostly Gambler',
+    icon: '🎲',
+    text: 'A translucent figure shuffles cards. "Care for a little wager, traveller?"',
+    choices: [
+      { label: 'Bet 30 gold', detail: 'Half the time win 75 gold.' },
+      { label: 'Decline', detail: 'Nothing happens.' },
+    ],
+  },
+  {
+    id: 'fountain',
+    title: 'Fountain of Clarity',
+    icon: '⛲',
+    text: 'Clear water flows from a carved stone basin, humming with power.',
+    choices: [
+      { label: 'Drink', detail: 'Start your next fight with your ability fully charged.' },
+      { label: 'Bathe', detail: 'Heal 15 HP.' },
+    ],
+  },
+];

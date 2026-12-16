@@ -11,44 +11,74 @@ import {
 import { RouterLink } from '@angular/router';
 import { Board, Cell, POTION_KINDS } from './game/board';
 import { BoardRenderer } from './game/board-renderer';
-import { POTIONS, RELICS, Relic } from './game/content';
+import { AREAS, CHARACTERS, Element, GameEvent, POTIONS, RELICS } from './game/content';
+import { MapNode } from './game/map';
 import {
   Enemy,
+  EventOutcome,
+  FightKind,
+  Hit,
+  RestChoice,
   Reward,
   RunState,
-  advance,
+  ShopItem,
+  abilityPower,
+  abilityReady,
   alive,
-  arcaneBurst,
-  burstDamage,
-  burstReady,
+  buy,
+  claim,
+  describeReward,
   enemyTurn,
-  isBossFloor,
+  enter,
+  finishFight,
+  isLastArea,
   lost,
   newRun,
+  nextArea,
+  pickEvent,
   playerTurn,
-  rewardChoices,
+  potionDamage,
+  resolveEvent,
+  rest,
+  shopStock,
+  startFight,
+  useAbility,
   won,
 } from './game/run';
 import { Rng, createRng } from './game/rng';
+import { CharacterSelectComponent } from './screens/character-select.component';
+import { EventComponent } from './screens/event.component';
+import { MapViewComponent } from './screens/map-view.component';
+import { RestComponent } from './screens/rest.component';
+import { RewardComponent } from './screens/reward.component';
+import { ShopComponent } from './screens/shop.component';
 
-type Phase = 'title' | 'battle' | 'reward' | 'over';
+type Phase = 'title' | 'select' | 'map' | 'battle' | 'reward' | 'event' | 'shop' | 'rest' | 'over' | 'victory';
 
 interface Floater {
   id: number;
   /** An enemy uid, or 0 for the player. */
   target: number;
   text: string;
-  tone: 'damage' | 'heal' | 'shield' | 'poison' | 'mana' | 'info';
+  tone: 'damage' | 'weak' | 'resist' | 'heal' | 'shield' | 'poison' | 'mana' | 'info';
 }
 
 const BOARD_SIZE = 7;
-const BEST_KEY = 'potionCrawl.bestFloor';
+const BEST_KEY = 'potionCrawl.best';
 
 const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 @Component({
   selector: 'app-potion-crawl',
-  imports: [RouterLink],
+  imports: [
+    RouterLink,
+    CharacterSelectComponent,
+    MapViewComponent,
+    ShopComponent,
+    EventComponent,
+    RestComponent,
+    RewardComponent,
+  ],
   templateUrl: './potion-crawl.component.html',
   changeDetection: ChangeDetectionStrategy.Eager,
   styleUrl: './potion-crawl.component.css',
@@ -59,10 +89,14 @@ export class PotionCrawlComponent implements AfterViewInit, OnDestroy {
 
   readonly potions = POTION_KINDS.map((kind) => POTIONS[kind]);
   readonly phase = signal<Phase>('title');
-  /** A copy of the run for the template; the live one is mutated by the game rules. */
+  /** A copy of the run for the template; the live one is changed in place by the game rules. */
   readonly view = signal<RunState | null>(null);
   readonly busy = signal(false);
   readonly rewards = signal<Reward[]>([]);
+  readonly rewardGold = signal(0);
+  readonly shopItems = signal<ShopItem[]>([]);
+  readonly event = signal<GameEvent | null>(null);
+  readonly eventOutcome = signal<EventOutcome | null>(null);
   readonly floaters = signal<Floater[]>([]);
   readonly banner = signal<string | null>(null);
   readonly messages = signal<string[]>([]);
@@ -71,21 +105,31 @@ export class PotionCrawlComponent implements AfterViewInit, OnDestroy {
   readonly best = signal(this.loadBest());
   readonly webglError = signal(false);
 
-  readonly enemies = computed(() => this.view()?.enemies ?? []);
+  readonly character = computed(() => {
+    const view = this.view();
+    return view ? CHARACTERS[view.character] : null;
+  });
+  readonly area = computed(() => AREAS[this.view()?.area ?? 0]);
+  readonly enemies = computed(() => (this.phase() === 'battle' || this.phase() === 'over' ? (this.view()?.enemies ?? []) : []));
   readonly relics = computed(() => (this.view()?.relics ?? []).map((id) => RELICS[id]));
-  readonly canBurst = computed(() => {
+  readonly canUseAbility = computed(() => {
     const view = this.view();
-    return !!view && burstReady(view) && !this.busy() && this.phase() === 'battle';
+    return !!view && abilityReady(view) && !this.busy() && this.phase() === 'battle';
   });
-  readonly burstDamage = computed(() => {
+  readonly abilityPower = computed(() => {
     const view = this.view();
-    return view ? burstDamage(view) : 0;
+    return view ? abilityPower(view) : 0;
   });
-  readonly bossFloor = computed(() => isBossFloor(this.view()?.floor ?? 1));
+  /** Damage per potion for the current character, for the potion guide. */
+  readonly damage = computed(() => {
+    const view = this.view();
+    return view ? potionDamage(view) : null;
+  });
 
   private renderer?: BoardRenderer;
   private board?: Board;
   private run?: RunState;
+  private fightKind: FightKind = 'fight';
   private rng: Rng = createRng(Date.now());
   private nextFloater = 1;
   private destroyed = false;
@@ -105,45 +149,136 @@ export class PotionCrawlComponent implements AfterViewInit, OnDestroy {
     this.renderer?.dispose();
   }
 
-  async start(): Promise<void> {
-    this.rng = createRng(Date.now());
-    this.run = newRun(this.rng);
-    this.messages.set([]);
-    this.say('You descend into the cellar. Match potions to fight!');
-    await this.beginFloor();
+  // --- Run flow --------------------------------------------------------------------------------
+
+  start(): void {
+    this.phase.set('select');
   }
 
-  /** Picks which enemy your Fire, Frost and Venom hit. */
+  pick(element: Element): void {
+    this.rng = createRng(Date.now());
+    this.run = newRun(element, this.rng);
+    this.messages.set([]);
+    const character = CHARACTERS[element];
+    this.say(`${character.name} the ${character.title} enters ${AREAS[0].name}.`);
+    this.showMap();
+  }
+
+  /** Walks into a room on the map. */
+  async goTo(node: MapNode): Promise<void> {
+    const run = this.run;
+    if (!run || this.phase() !== 'map') return;
+    enter(run, node);
+    switch (node.type) {
+      case 'fight':
+      case 'elite':
+      case 'boss':
+        await this.startBattle(node.type);
+        break;
+      case 'event':
+        this.event.set(pickEvent(this.rng));
+        this.eventOutcome.set(null);
+        this.phase.set('event');
+        break;
+      case 'shop':
+        this.shopItems.set(shopStock(run, this.rng));
+        this.phase.set('shop');
+        break;
+      case 'rest':
+        this.phase.set('rest');
+        break;
+    }
+    this.refresh();
+  }
+
+  chooseEvent(choice: number): void {
+    const run = this.run;
+    const event = this.event();
+    if (!run || !event) return;
+    const outcome = resolveEvent(run, event.id, choice, this.rng);
+    this.eventOutcome.set(outcome);
+    this.say(outcome.text);
+    this.refresh();
+  }
+
+  async leaveEvent(): Promise<void> {
+    const fight = this.eventOutcome()?.fight;
+    if (fight) await this.startBattle(fight);
+    else this.showMap();
+  }
+
+  buyItem(item: ShopItem): void {
+    if (!this.run || !buy(this.run, item)) return;
+    this.say(`You buy the ${describeReward(item.reward).name}.`);
+    this.shopItems.update((items) => [...items]);
+    this.refresh();
+  }
+
+  leaveShop(): void {
+    this.showMap();
+  }
+
+  rest(choice: RestChoice): void {
+    if (!this.run) return;
+    this.say(rest(this.run, choice));
+    this.showMap();
+  }
+
+  choose(reward: Reward | null): void {
+    const run = this.run;
+    if (!run || this.phase() !== 'reward') return;
+    if (reward) {
+      claim(run, reward);
+      this.say(`You take the ${describeReward(reward).name}.`);
+    }
+    if (this.fightKind !== 'boss') {
+      this.showMap();
+    } else if (isLastArea(run)) {
+      this.saveBest(run, true);
+      this.say('The Alembic Drake falls. The great work is yours!');
+      this.phase.set('victory');
+      this.refresh();
+    } else {
+      nextArea(run, this.rng);
+      this.say(`You descend into ${AREAS[run.area].name}, and recover some HP on the way.`);
+      this.showMap();
+    }
+  }
+
+  rewardTitle(): string {
+    return this.fightKind === 'boss' ? `${AREAS[this.view()?.area ?? 0].name} conquered!` : 'Victory!';
+  }
+
+  // --- Battle ----------------------------------------------------------------------------------
+
+  /** Picks which enemy your Fire, Frost, Arcane and Venom hit. */
   setTarget(enemy: Enemy): void {
     if (!this.run || enemy.hp <= 0 || this.phase() !== 'battle') return;
     this.run.targetUid = enemy.uid;
     this.refresh();
   }
 
-  async burst(): Promise<void> {
-    if (!this.run || !this.canBurst()) return;
-    const hits = arcaneBurst(this.run);
+  async ability(): Promise<void> {
+    const run = this.run;
+    if (!run || !this.canUseAbility()) return;
+    const name = CHARACTERS[run.character].ability.name;
+    const result = useAbility(run);
     this.renderer?.shake(0.15);
-    for (const hit of hits) this.float(hit.uid, `-${hit.damage}`, 'damage');
-    this.say(`Arcane Burst hits everything for ${hits[0]?.damage ?? 0}!`);
+    this.showHits(result.hits);
+    for (const { uid, amount } of result.poisoned) this.float(uid, `☠ +${amount}`, 'poison');
+    if (result.delayed) for (const enemy of alive(run)) this.float(enemy.uid, `❄ +${result.delayed} turns`, 'info');
+    this.say(`You cast ${name}!`);
     this.refresh();
-    if (won(this.run)) await this.winFight();
-  }
-
-  async choose(reward: Reward): Promise<void> {
-    if (!this.run || this.phase() !== 'reward') return;
-    advance(this.run, reward, this.rng);
-    if (reward.type === 'relic') this.say(`You take the ${RELICS[reward.relic].name}.`);
-    await this.beginFloor();
-  }
-
-  relicOf(reward: Reward): Relic | null {
-    return reward.type === 'relic' ? RELICS[reward.relic] : null;
+    if (won(run)) await this.winFight();
   }
 
   enemyIntent(enemy: Enemy): string {
-    const turns = enemy.countdown === 1 ? 'next turn' : `in ${enemy.countdown} turns`;
-    return `Attacks for ${enemy.attack} ${turns}`;
+    const turns = enemy.countdown === 1 ? 'next turn' : `in ${enemy.countdown}`;
+    return `⚔ ${enemy.attack} ${turns}`;
+  }
+
+  elementIcon(element: Element): string {
+    return POTIONS[element].icon;
   }
 
   percent(value: number, max: number): number {
@@ -154,25 +289,25 @@ export class PotionCrawlComponent implements AfterViewInit, OnDestroy {
     return this.floaters().filter((f) => f.target === target);
   }
 
-  // --- Turn flow -------------------------------------------------------------------------------
-
-  private async beginFloor(): Promise<void> {
-    if (!this.run) return;
+  private async startBattle(kind: FightKind): Promise<void> {
+    const run = this.run;
+    if (!run) return;
+    this.fightKind = kind;
+    startFight(run, kind, this.rng);
     this.board = new Board(BOARD_SIZE, BOARD_SIZE, this.rng);
     this.phase.set('battle');
     this.refresh();
-    const enemies = this.run.enemies;
+    const enemies = run.enemies;
     this.say(
-      isBossFloor(this.run.floor)
-        ? `Floor ${this.run.floor}: the ${enemies[0].name} blocks the way!`
-        : `Floor ${this.run.floor}: ${enemies.map((e) => e.name).join(', ')}.`,
+      kind === 'boss'
+        ? `The ${enemies[0].name} blocks the way!`
+        : `${kind === 'elite' ? 'A dangerous foe: ' : 'You face '}${enemies.map((e) => e.name).join(' and ')}.`,
     );
     this.busy.set(true);
     await this.renderer?.setBoard(this.board);
     if (this.destroyed) return;
     this.busy.set(false);
     this.renderer?.setInteractive(true);
-    this.canvas().nativeElement.focus({ preventScroll: true });
   }
 
   private async swap(a: Cell, b: Cell): Promise<void> {
@@ -193,7 +328,10 @@ export class PotionCrawlComponent implements AfterViewInit, OnDestroy {
     }
 
     for (const step of result.steps) {
-      if (step.combo > 1) this.banner.set(`Cascade ×${step.combo}!`);
+      const made = step.upgraded.map((u) => u.tile.special);
+      if (made.includes('elixir')) this.banner.set('✨ Elixir! ✨');
+      else if (made.includes('volatile')) this.banner.set('Volatile potion!');
+      else if (step.combo > 1) this.banner.set(`Cascade ×${step.combo}!`);
       await this.renderer.playStep(step);
       if (this.destroyed) return;
     }
@@ -204,16 +342,13 @@ export class PotionCrawlComponent implements AfterViewInit, OnDestroy {
     }
 
     const turn = playerTurn(run, result.steps);
-    for (const hit of turn.hits) this.float(hit.uid, `-${hit.damage}`, 'damage');
+    this.showHits(turn.hits);
     const target = alive(run).find((e) => e.uid === run.targetUid) ?? alive(run)[0];
     if (target && turn.poisoned) this.float(target.uid, `☠ +${turn.poisoned}`, 'poison');
-    if (target && turn.delayed) this.float(target.uid, `❄ +${turn.delayed} turn`, 'info');
+    if (target && turn.delayed) this.float(target.uid, `❄ +${turn.delayed} turn${turn.delayed > 1 ? 's' : ''}`, 'info');
     if (turn.healed) this.float(0, `+${turn.healed} HP`, 'heal');
     if (turn.shielded) this.float(0, `+${turn.shielded} 🛡`, 'shield');
     if (turn.mana) this.float(0, `+${turn.mana} ✦`, 'mana');
-    for (const hit of turn.hits.filter((h) => h.killed)) {
-      this.say(`${run.enemies.find((e) => e.uid === hit.uid)?.name} is defeated!`);
-    }
     this.refresh();
     await pause(350);
     if (this.destroyed) return;
@@ -223,6 +358,14 @@ export class PotionCrawlComponent implements AfterViewInit, OnDestroy {
       return;
     }
     await this.enemiesAct(run, board);
+  }
+
+  private showHits(hits: Hit[]): void {
+    for (const hit of hits) {
+      const suffix = hit.affinity === 'weak' ? ' Weak!' : hit.affinity === 'resist' ? ' Resisted' : '';
+      this.float(hit.uid, `-${hit.damage}${suffix}`, hit.affinity ?? 'damage');
+      if (hit.killed) this.say(`${this.run?.enemies.find((e) => e.uid === hit.uid)?.name} is defeated!`);
+    }
   }
 
   private async enemiesAct(run: RunState, board: Board): Promise<void> {
@@ -277,12 +420,16 @@ export class PotionCrawlComponent implements AfterViewInit, OnDestroy {
   }
 
   private async winFight(): Promise<void> {
-    if (!this.run) return;
+    const run = this.run;
+    if (!run) return;
     this.renderer?.setInteractive(false);
     this.busy.set(false);
-    this.saveBest(this.run.floor);
-    this.say(`Floor ${this.run.floor} cleared!`);
-    this.rewards.set(rewardChoices(this.run, this.rng));
+    await pause(400);
+    const { gold, choices } = finishFight(run, this.fightKind, this.rng);
+    this.saveBest(run, false);
+    this.rewardGold.set(gold);
+    this.rewards.set(choices);
+    this.say(`Victory! You find ${gold} gold.`);
     this.phase.set('reward');
     this.refresh();
   }
@@ -291,9 +438,15 @@ export class PotionCrawlComponent implements AfterViewInit, OnDestroy {
     if (!this.run) return;
     this.renderer?.setInteractive(false);
     this.busy.set(false);
-    this.saveBest(this.run.floor - 1);
-    this.say(`You fell on floor ${this.run.floor}.`);
+    this.saveBest(this.run, false);
+    this.say(`You fall in ${AREAS[this.run.area].name}.`);
     this.phase.set('over');
+    this.refresh();
+  }
+
+  private showMap(): void {
+    this.renderer?.setInteractive(false);
+    this.phase.set('map');
     this.refresh();
   }
 
@@ -304,7 +457,7 @@ export class PotionCrawlComponent implements AfterViewInit, OnDestroy {
   }
 
   private say(message: string): void {
-    this.messages.update((list) => [message, ...list].slice(0, 4));
+    this.messages.update((list) => [message, ...list].slice(0, 5));
   }
 
   private float(target: number, text: string, tone: Floater['tone']): void {
@@ -313,20 +466,21 @@ export class PotionCrawlComponent implements AfterViewInit, OnDestroy {
     setTimeout(() => this.floaters.update((list) => list.filter((f) => f !== floater)), 1200);
   }
 
-  private loadBest(): number {
+  private loadBest(): { rooms: number; wins: number } {
     try {
-      return Number(localStorage.getItem(BEST_KEY)) || 0;
+      const saved = JSON.parse(localStorage.getItem(BEST_KEY) ?? 'null');
+      return { rooms: Number(saved?.rooms) || 0, wins: Number(saved?.wins) || 0 };
     } catch {
-      return 0;
+      return { rooms: 0, wins: 0 };
     }
   }
 
-  /** Remembers the deepest floor cleared. */
-  private saveBest(floor: number): void {
-    if (floor <= this.best()) return;
-    this.best.set(floor);
+  /** Remembers the most rooms cleared in a run, and how many runs were won. */
+  private saveBest(run: RunState, victory: boolean): void {
+    const best = { rooms: Math.max(this.best().rooms, run.roomsReached), wins: this.best().wins + (victory ? 1 : 0) };
+    this.best.set(best);
     try {
-      localStorage.setItem(BEST_KEY, String(floor));
+      localStorage.setItem(BEST_KEY, JSON.stringify(best));
     } catch {
       // Private mode or storage blocked: keep it for this visit only.
     }

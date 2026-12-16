@@ -1,0 +1,46 @@
+.characters {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.6rem;
+  margin-top: 0.5rem;
+}
+
+.character {
+  justify-content: flex-start;
+  text-align: left;
+  align-items: stretch;
+}
+
+.character .card-icon,
+.character .card-name,
+.element,
+.hp {
+  text-align: center;
+}
+
+.element {
+  font-weight: 700;
+  font-size: 0.85rem;
+}
+
+.hp {
+  font-size: 0.8rem;
+  color: #ff8fa0;
+}
+
+ul {
+  padding-left: 1rem;
+  font-size: 0.76rem;
+  color: #d9cff0;
+}
+
+.ability {
+  font-size: 0.76rem;
+  color: #c9b3ff;
+}
+
+@media (max-width: 480px) {
+  .characters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
