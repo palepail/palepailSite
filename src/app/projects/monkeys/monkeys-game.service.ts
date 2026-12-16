@@ -879,21 +879,14 @@ export class MonkeysGameService {
             relAng <= enemy.vehicle.maxAimAngle;
             relAng += angleStep
           ) {
-            const baseAngleRad = (relAng * Math.PI) / 180;
-            const simAngleRad =
-              -enemy.terrainAngle + (enemy.facing === -1 ? Math.PI - baseAngleRad : baseAngleRad);
-            const barrelEndX = enemy.x + Math.cos(simAngleRad) * CONST.BARREL_LENGTH;
-            const barrelEndY = enemy.y - Math.sin(simAngleRad) * CONST.BARREL_LENGTH;
+            const barrel = this.getBarrelPose(enemy, relAng);
             for (let pow = 20; pow <= maxPower; pow += powerStep) {
-              const { positions } = this.physicsService.simulateTrajectory(
-                barrelEndX,
-                barrelEndY,
-                simAngleRad,
+              const { positions } = this.simulateTrajectory(
+                barrel.x,
+                barrel.y,
+                barrel.angleRad,
                 pow,
                 enemy.vehicle.bullet,
-                this.physicsService.windSpeed,
-                this.physicsService.windAngle,
-                this.terrainService.terrain,
               );
               for (const pos of positions) {
                 const distToTarget = Math.hypot(pos.x - target.x, pos.y - target.y);
@@ -955,84 +948,7 @@ export class MonkeysGameService {
   }
 
   private enemyShoot(enemy: Enemy, power: number) {
-    const baseAngleRad = (enemy.angle * Math.PI) / 180;
-    const angleRad =
-      -enemy.terrainAngle + (enemy.facing === -1 ? Math.PI - baseAngleRad : baseAngleRad);
-    const bullet = enemy.vehicle.bullet;
-    const barrelLength = CONST.BARREL_LENGTH;
-    const barrelEndX = enemy.x + Math.cos(angleRad) * barrelLength;
-    const barrelEndY = enemy.y - Math.sin(angleRad) * barrelLength;
-
-    if (bullet.modifiers?.some((m) => m.type === 'bounce_entity')) {
-      this.projectileService.spawnPhysicsPrimaryProjectile(
-        barrelEndX,
-        barrelEndY,
-        angleRad,
-        enemy,
-        bullet,
-        this.physicsService,
-        bullet.name,
-        power,
-      );
-    } else if (bullet.shotgunCount) {
-      this.projectileService.spawnShotgunPellets(
-        barrelEndX,
-        barrelEndY,
-        angleRad,
-        enemy,
-        bullet,
-        this.physicsService,
-        bullet.name,
-      );
-    } else {
-      const twinAngles = this.getTwinAngles(angleRad, bullet);
-      const batchId = twinAngles.length > 1 ? this.projectileService.nextBatchId++ : 0;
-      const { positions } = this.physicsService.simulateTrajectory(
-        barrelEndX,
-        barrelEndY,
-        twinAngles[0],
-        power,
-        bullet,
-        this.physicsService.windSpeed,
-        this.physicsService.windAngle,
-        this.terrainService.terrain,
-      );
-      this.projectileService.projectile = {
-        x: barrelEndX,
-        y: barrelEndY,
-        trajectory: positions,
-        trajectoryIndex: 0,
-        owner: enemy,
-        bullet: bullet,
-        rootBulletName: bullet.name,
-        batchId,
-      };
-      // Spawn additional twin trajectories as body-less child projectiles
-      for (let t = 1; t < twinAngles.length; t++) {
-        const { positions: tPos } = this.physicsService.simulateTrajectory(
-          barrelEndX,
-          barrelEndY,
-          twinAngles[t],
-          power,
-          bullet,
-          this.physicsService.windSpeed,
-          this.physicsService.windAngle,
-          this.terrainService.terrain,
-        );
-        this.projectileService.childProjectiles.push({
-          x: barrelEndX,
-          y: barrelEndY,
-          trajectory: tPos,
-          trajectoryIndex: 0,
-          owner: enemy,
-          bullet,
-          rootBulletName: bullet.name,
-          spawnTimeMs: Date.now(),
-          batchId,
-          spinRate: bullet.bulletRotationSpeed ?? undefined,
-        });
-      }
-    }
+    this.launchProjectile(enemy, power);
     enemy.chargeStartTime = 0;
     enemy.entityState = 'shooting';
     enemy.shotReleaseStartMs = Date.now();
@@ -1429,12 +1345,87 @@ export class MonkeysGameService {
     }
   }
 
-  getBarrelAngle(): number {
-    const baseAngleRad = (this.player.angle * Math.PI) / 180;
-    const trueAngleRad =
-      -this.player.terrainAngle +
-      (this.player.facing === -1 ? Math.PI - baseAngleRad : baseAngleRad);
-    return trueAngleRad;
+  /**
+   * World-space barrel direction and muzzle position for an entity — the single source for
+   * firing, AI aim search, prediction lines and the angle readout. `aimDeg` defaults to the
+   * entity's current aim; the AI passes candidate angles.
+   */
+  getBarrelPose(
+    entity: Player | Enemy,
+    aimDeg: number = entity.angle,
+  ): { angleRad: number; x: number; y: number } {
+    const baseAngleRad = (aimDeg * Math.PI) / 180;
+    const angleRad =
+      -entity.terrainAngle + (entity.facing === -1 ? Math.PI - baseAngleRad : baseAngleRad);
+    return {
+      angleRad,
+      x: entity.x + Math.cos(angleRad) * CONST.BARREL_LENGTH,
+      y: entity.y - Math.sin(angleRad) * CONST.BARREL_LENGTH,
+    };
+  }
+
+  /** Spawn the shot for `entity`'s current aim and weapon (shared by player and enemies). */
+  private launchProjectile(entity: Player | Enemy, power: number) {
+    const { angleRad, x, y } = this.getBarrelPose(entity);
+    const bullet = entity.vehicle.bullet;
+
+    if (bullet.modifiers?.some((m) => m.type === 'bounce_entity')) {
+      this.projectileService.spawnPhysicsPrimaryProjectile(
+        x,
+        y,
+        angleRad,
+        entity,
+        bullet,
+        this.physicsService,
+        bullet.name,
+        power,
+      );
+      return;
+    }
+    if (bullet.shotgunCount) {
+      this.projectileService.spawnShotgunPellets(
+        x,
+        y,
+        angleRad,
+        entity,
+        bullet,
+        this.physicsService,
+        bullet.name,
+      );
+      return;
+    }
+
+    const twinAngles = this.getTwinAngles(angleRad, bullet);
+    const batchId = twinAngles.length > 1 ? this.projectileService.nextBatchId++ : 0;
+    twinAngles.forEach((twinAngle, i) => {
+      const { positions } = this.simulateTrajectory(x, y, twinAngle, power, bullet);
+      if (i === 0) {
+        this.projectileService.projectile = {
+          x,
+          y,
+          trajectory: positions,
+          trajectoryIndex: 0,
+          owner: entity,
+          bullet,
+          rootBulletName: bullet.name,
+          batchId,
+        };
+      } else {
+        // Additional twin trajectories fly as body-less child projectiles
+        this.projectileService.childProjectiles.push({
+          x,
+          y,
+          trajectory: positions,
+          trajectoryIndex: 0,
+          owner: entity,
+          bullet,
+          rootBulletName: bullet.name,
+          spawnTimeMs: Date.now(),
+          batchId,
+          spinRate: bullet.bulletRotationSpeed ?? undefined,
+        });
+      }
+    });
   }
 
   private getTwinAngles(baseAngle: number, bullet: any): number[] {
@@ -1585,82 +1576,7 @@ export class MonkeysGameService {
   }
 
   public shoot() {
-    const angleRad = this.getBarrelAngle();
-    const bullet = this.player.vehicle.bullet;
-    const barrelLength = CONST.BARREL_LENGTH;
-    const barrelEndX = this.player.x + Math.cos(angleRad) * barrelLength;
-    const barrelEndY = this.player.y - Math.sin(angleRad) * barrelLength;
-
-    if (bullet.modifiers?.some((m) => m.type === 'bounce_entity')) {
-      this.projectileService.spawnPhysicsPrimaryProjectile(
-        barrelEndX,
-        barrelEndY,
-        angleRad,
-        this.player,
-        bullet,
-        this.physicsService,
-        bullet.name,
-        this.player.power,
-      );
-    } else if (bullet.shotgunCount) {
-      this.projectileService.spawnShotgunPellets(
-        barrelEndX,
-        barrelEndY,
-        angleRad,
-        this.player,
-        bullet,
-        this.physicsService,
-        bullet.name,
-      );
-    } else {
-      const twinAngles = this.getTwinAngles(angleRad, bullet);
-      const batchId = twinAngles.length > 1 ? this.projectileService.nextBatchId++ : 0;
-      const { positions } = this.physicsService.simulateTrajectory(
-        barrelEndX,
-        barrelEndY,
-        twinAngles[0],
-        this.player.power,
-        bullet,
-        this.physicsService.windSpeed,
-        this.physicsService.windAngle,
-        this.terrainService.terrain,
-      );
-      this.projectileService.projectile = {
-        x: barrelEndX,
-        y: barrelEndY,
-        trajectory: positions,
-        trajectoryIndex: 0,
-        owner: this.player,
-        bullet: bullet,
-        rootBulletName: bullet.name,
-        batchId,
-      };
-      // Spawn additional twin trajectories as body-less child projectiles
-      for (let t = 1; t < twinAngles.length; t++) {
-        const { positions: tPos } = this.physicsService.simulateTrajectory(
-          barrelEndX,
-          barrelEndY,
-          twinAngles[t],
-          this.player.power,
-          bullet,
-          this.physicsService.windSpeed,
-          this.physicsService.windAngle,
-          this.terrainService.terrain,
-        );
-        this.projectileService.childProjectiles.push({
-          x: barrelEndX,
-          y: barrelEndY,
-          trajectory: tPos,
-          trajectoryIndex: 0,
-          owner: this.player,
-          bullet,
-          rootBulletName: bullet.name,
-          spawnTimeMs: Date.now(),
-          batchId,
-          spinRate: bullet.bulletRotationSpeed ?? undefined,
-        });
-      }
-    }
+    this.launchProjectile(this.player, this.player.power);
 
     this.lastFiredPowerRatio = this.player.power / this.player.maxPower;
     const slotCosts = [
@@ -1680,9 +1596,7 @@ export class MonkeysGameService {
   }
 
   getEntityDisplayedAngle(entity: Player | Enemy): number {
-    const baseAngleRad = (entity.angle * Math.PI) / 180;
-    const trueAngleRad =
-      -entity.terrainAngle + (entity.facing === -1 ? Math.PI - baseAngleRad : baseAngleRad);
+    const trueAngleRad = this.getBarrelPose(entity).angleRad;
     let trueAngleDeg = (trueAngleRad * 180) / Math.PI;
     if (entity.facing === -1) {
       trueAngleDeg = 180 - trueAngleDeg;

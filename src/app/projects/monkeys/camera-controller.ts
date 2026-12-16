@@ -13,15 +13,11 @@ class CameraController {
   camera: Camera;
   public lastActivityTime = Date.now();
   private previousIsDragging = false;
-  private readonly RECENTER_DISTANCE_THRESHOLD = 10;
   private readonly DEFAULT_LERP = 0.02;
   private readonly PROJECTILE_LERP = 0.08;
   private readonly EXPLODED_LERP = 0.05;
   private readonly RECENTER_LERP = 0.1;
   private readonly CATCHUP_LERP = 0.8;
-  private readonly TRACKING_MARGIN = 150;
-  private readonly MIN_TRACK_DISTANCE = 100;
-  private readonly INACTIVITY_DELAY_MS = 1000;
   private readonly CATCHUP_DISTANCE_THRESHOLD = 150;
   private readonly CAMERA_Y_MIN = -500;
   /**
@@ -40,8 +36,6 @@ class CameraController {
   private isPanning = false;
   private followTarget: any = null;
   public isFollowing = false;
-  private isTrackingProjectile = false;
-  private lastTrackedType: 'projectile' | 'explosion' | null = null;
   private projectileTrackStartMs: number | null = null;
   private lastUpdateMs = 0;
   /** How far ahead of the bullet (in 60 Hz game ticks) the camera leads. */
@@ -122,30 +116,28 @@ class CameraController {
 
   panToEntity(entity: any) {
     if (!entity || !isFinite(entity.x) || !isFinite(entity.y)) return;
-    this.panTargetX = entity.x - this.camera.width / 2;
-    this.panTargetY = entity.y - this.camera.height * (2 / 3);
-    this.panTargetX = Math.max(
-      0,
-      Math.min(CONST.TERRAIN_WIDTH - this.camera.width, this.panTargetX),
-    );
-    this.panTargetY = this.clampCameraY(this.panTargetY);
-    if (
-      Math.abs(this.panTargetX - this.camera.x) > 5 ||
-      Math.abs(this.panTargetY - this.camera.y) > 5
-    ) {
+    const { targetX, targetY } = this.getCenterTargets(entity.x, entity.y);
+    this.panTargetX = targetX;
+    this.panTargetY = targetY;
+    if (Math.abs(targetX - this.camera.x) > 5 || Math.abs(targetY - this.camera.y) > 5) {
       this.isPanning = true;
     }
   }
 
-  private getCenterTargets(entityX: number, entityY: number): { targetX: number; targetY: number } {
-    const playerCenterX = entityX - this.camera.width / 2;
-    const clampedX = Math.max(0, Math.min(CONST.TERRAIN_WIDTH - this.camera.width, playerCenterX));
-    const playerCenterY = entityY - this.camera.height * (2 / 3);
-    const clampedY = Math.max(
-      -this.camera.height,
-      Math.min(CONST.TERRAIN_HEIGHT - this.camera.height, playerCenterY),
-    );
-    return { targetX: clampedX, targetY: clampedY };
+  /**
+   * Camera position that frames a world point the standard way: centred horizontally, with the
+   * point two-thirds of the way down the screen, clamped to the camera's bounds. Used for
+   * panning, following, idle focus and explosion framing alike.
+   */
+  private getCenterTargets(worldX: number, worldY: number): { targetX: number; targetY: number } {
+    return {
+      targetX: this.clampCameraX(worldX - this.camera.width / 2),
+      targetY: this.clampCameraY(worldY - this.camera.height * (2 / 3)),
+    };
+  }
+
+  private clampCameraX(x: number): number {
+    return Math.max(0, Math.min(CONST.TERRAIN_WIDTH - this.camera.width, x));
   }
 
   /**
@@ -157,106 +149,37 @@ class CameraController {
     return Math.max(this.CAMERA_Y_MIN, Math.min(this.CAMERA_Y_MAX, y));
   }
 
-  private trackProjectileIfNeeded(
-    projectile: any,
-    aftermathImpactPos: { x: number; y: number } | null,
-    playerX: number,
-    playerY: number,
-  ): { targetX: number; targetY: number; type: 'projectile' | 'explosion' } | null {
-    let trackPos = null;
-    if (projectile) {
-      trackPos = projectile.position || { x: projectile.x, y: projectile.y };
-    } else if (aftermathImpactPos) {
-      trackPos = aftermathImpactPos;
+  /**
+   * Camera position while following a shell: centred on a point a short way ahead of it (on its
+   * precomputed path, or extrapolated from velocity for physics-driven shells), never above
+   * PROJECTILE_CAMERA_Y_MIN so high lobs leave the top of the screen instead.
+   */
+  private projectileTarget(projectile: any): { targetX: number; targetY: number } {
+    const pos = projectile.position ?? { x: projectile.x, y: projectile.y };
+    const trackElapsed =
+      this.projectileTrackStartMs !== null ? Date.now() - this.projectileTrackStartMs : 0;
+    // Lead in 60 Hz ticks, ramped in so the camera doesn't lurch the moment the shot fires.
+    const lead = Math.min(1, trackElapsed / this.LOOKAHEAD_RAMP_MS) * this.LOOKAHEAD_TICKS;
+    let ahead = pos;
+    if (projectile.trajectory?.length && projectile.trajectoryIndex !== undefined) {
+      const i = Math.min(
+        projectile.trajectoryIndex + Math.round(lead),
+        projectile.trajectory.length - 1,
+      );
+      ahead = projectile.trajectory[i];
+    } else if (projectile.body) {
+      ahead = {
+        x: pos.x + projectile.body.velocity.x * lead,
+        y: pos.y + projectile.body.velocity.y * lead,
+      };
     }
-    if (!trackPos) return null;
-
-    const distFromPlayer = Math.hypot(trackPos.x - playerX, trackPos.y - playerY);
-
-    if (distFromPlayer > this.MIN_TRACK_DISTANCE || projectile || aftermathImpactPos) {
-      if (projectile) {
-        let targetX, targetY;
-        const HW = this.camera.width / 2;
-        const HH = this.camera.height / 2;
-        // The range of bullet world-positions that the camera can centre on without hitting bounds.
-        const minBulletX = HW;
-        const maxBulletX = CONST.TERRAIN_WIDTH - HW;
-        const minBulletY = this.PROJECTILE_CAMERA_Y_MIN + HH;
-        const maxBulletY = this.CAMERA_Y_MAX + HH;
-
-        const trackElapsed =
-          this.projectileTrackStartMs !== null ? Date.now() - this.projectileTrackStartMs : 0;
-        const lead = Math.min(1, trackElapsed / this.LOOKAHEAD_RAMP_MS) * this.LOOKAHEAD_TICKS;
-        if (projectile.trajectory && projectile.trajectoryIndex !== undefined) {
-          // Lead by a fixed number of ticks along the precomputed path. (Leading by a fraction of
-          // the *remaining* path aimed hundreds of px ahead on long shots and dropped the bullet
-          // off screen.)
-          let futureIndex = Math.min(
-            projectile.trajectoryIndex + Math.round(lead),
-            projectile.trajectory.length - 1,
-          );
-          // Walk back from the ideal future index until we find a point the camera can centre on.
-          while (futureIndex > projectile.trajectoryIndex) {
-            const p = projectile.trajectory[futureIndex];
-            if (p.x >= minBulletX && p.x <= maxBulletX && p.y >= minBulletY && p.y <= maxBulletY)
-              break;
-            futureIndex--;
-          }
-          const futurePos = projectile.trajectory[Math.max(0, futureIndex)] ?? trackPos;
-          targetX = futurePos.x - HW;
-          targetY = futurePos.y - HH;
-        } else if (projectile.body) {
-          // Body velocity is px per tick, so lead by ticks (not seconds).
-          const vx = projectile.body.velocity.x;
-          const vy = projectile.body.velocity.y;
-          targetX = trackPos.x + vx * lead - HW;
-          targetY = trackPos.y + vy * lead - HH;
-        } else {
-          // no prediction available, just centre on current position
-          targetX = trackPos.x - HW;
-          targetY = trackPos.y - HH;
-        }
-        targetX = Math.max(0, Math.min(CONST.TERRAIN_WIDTH - this.camera.width, targetX));
-        targetY = Math.max(this.PROJECTILE_CAMERA_Y_MIN, this.clampCameraY(targetY));
-        return { targetX, targetY, type: 'projectile' };
-      } else {
-        // For impact pos, center without prediction
-        const targetX = trackPos.x - this.camera.width / 2;
-        const targetY = trackPos.y - this.camera.height * (2 / 3);
-        return { targetX, targetY, type: 'explosion' };
-      }
-    }
-    return null;
-  }
-
-  private recenterCameraIfNeeded(
-    playerX: number,
-    playerY: number,
-    projectile: any | null,
-    isDragging: boolean,
-    currentTurnEntity: any,
-  ): { targetX: number; targetY: number } | null {
-    if (currentTurnEntity?.turnState === 'bullet_in_flight') return null;
-
-    const turnEntityX = currentTurnEntity?.x ?? playerX;
-    const turnEntityY = currentTurnEntity?.y ?? playerY;
-    const turnEntityCenterX = turnEntityX - this.camera.width / 2;
-    const clampedTurnEntityCenterX = Math.max(
-      0,
-      Math.min(CONST.TERRAIN_WIDTH - this.camera.width, turnEntityCenterX),
-    );
-
-    if (
-      !projectile &&
-      Date.now() - this.lastActivityTime > this.INACTIVITY_DELAY_MS &&
-      !isDragging &&
-      (Math.abs(this.camera.x - clampedTurnEntityCenterX) > this.RECENTER_DISTANCE_THRESHOLD ||
-        Math.abs(this.camera.y - (turnEntityY - this.camera.height * (2 / 3))) >
-          this.RECENTER_DISTANCE_THRESHOLD)
-    ) {
-      return this.getCenterTargets(turnEntityX, turnEntityY);
-    }
-    return null;
+    return {
+      targetX: this.clampCameraX(ahead.x - this.camera.width / 2),
+      targetY: Math.max(
+        this.PROJECTILE_CAMERA_Y_MIN,
+        this.clampCameraY(ahead.y - this.camera.height / 2),
+      ),
+    };
   }
 
   update(
@@ -326,16 +249,8 @@ class CameraController {
       }
     }
 
-    // Track projectile if needed
-    let projectileTargets: {
-      targetX: number;
-      targetY: number;
-      type: 'projectile' | 'explosion';
-    } | null = null;
-
-    // Projectile/explosion tracking takes priority over panning, but don't cancel the
-    // pending pan — just suppress it until tracking ends so the camera returns to the
-    // turn entity once the explosion clears.
+    // Shell / explosion tracking takes priority over panning, but doesn't cancel a pending pan —
+    // it just suppresses it until tracking ends so the camera returns to the turn entity.
     const hasActiveTracking = !!(projectile || aftermathImpactPos);
 
     // Track when projectile tracking starts so we can ramp the look-ahead smoothly
@@ -345,36 +260,14 @@ class CameraController {
       this.projectileTrackStartMs = null;
     }
 
-    // If we have an impact position (aftermath), track it directly
-    if (!projectile && aftermathImpactPos) {
-      const rawTargetX = aftermathImpactPos.x - this.camera.width / 2;
-      const rawTargetY = aftermathImpactPos.y - this.camera.height * (2 / 3);
-      projectileTargets = {
-        targetX: Math.max(0, Math.min(CONST.TERRAIN_WIDTH - this.camera.width, rawTargetX)),
-        targetY: this.clampCameraY(rawTargetY),
-        type: 'explosion',
-      };
-    } else {
-      projectileTargets = this.trackProjectileIfNeeded(
-        projectile,
-        aftermathImpactPos,
-        playerX,
-        playerY,
-      );
-    }
-
-    if (projectileTargets) {
-      if (!this.isTrackingProjectile || this.lastTrackedType !== projectileTargets.type) {
-        this.isTrackingProjectile = true;
-        this.lastTrackedType = projectileTargets.type;
-      }
-      targetX = projectileTargets.targetX;
-      targetY = projectileTargets.targetY;
-    } else {
-      if (this.isTrackingProjectile) {
-        this.isTrackingProjectile = false;
-        this.lastTrackedType = null;
-      }
+    const trackTarget = projectile
+      ? this.projectileTarget(projectile)
+      : aftermathImpactPos
+        ? this.getCenterTargets(aftermathImpactPos.x, aftermathImpactPos.y)
+        : null;
+    if (trackTarget) {
+      targetX = trackTarget.targetX;
+      targetY = trackTarget.targetY;
     }
 
     // Pan to entity if panning and no active projectile/explosion tracking
@@ -462,7 +355,7 @@ class CameraController {
     }
 
     // Clamp to world bounds (standardized clamping for consistent behavior)
-    this.camera.x = Math.max(0, Math.min(CONST.TERRAIN_WIDTH - this.camera.width, this.camera.x));
+    this.camera.x = this.clampCameraX(this.camera.x);
     this.camera.y = this.clampCameraY(this.camera.y);
     if (projectile) this.camera.y = Math.max(this.PROJECTILE_CAMERA_Y_MIN, this.camera.y);
   }

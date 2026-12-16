@@ -1,4 +1,4 @@
-import { GameState, LayerFrameOffset } from './monkeys.types';
+import { Enemy, GameState, LayerFrameOffset, Player } from './monkeys.types';
 import {
   MonkeysRenderContext,
   ANGLE_CHAR_TO_SPRITE,
@@ -130,17 +130,7 @@ export class MonkeysEntityRenderer {
       gameService.hasAimGuide &&
       !gameService.player.vehicle.bullet.shotgunCount
     ) {
-      const angleRad = gameService.getBarrelAngle();
-      const barrelEndX = gameService.player.x + Math.cos(angleRad) * CONST.BARREL_LENGTH;
-      const barrelEndY = gameService.player.y - Math.sin(angleRad) * CONST.BARREL_LENGTH;
-      this.drawPredictionPath(
-        barrelEndX,
-        barrelEndY,
-        angleRad,
-        gameService.player.power,
-        gameService.player.vehicle.bullet,
-        CONST.PREDICTION_PLAYER_COLOR,
-      );
+      this.drawPredictionPath(gameService.player, CONST.PREDICTION_PLAYER_COLOR);
     }
 
     this.drawEntityUI(
@@ -192,19 +182,7 @@ export class MonkeysEntityRenderer {
     );
 
     if (showPrediction && enemy.entityState === 'charging') {
-      const baseAngleRad = (enemy.angle * Math.PI) / 180;
-      const angleRad =
-        -enemy.terrainAngle + (enemy.facing === -1 ? Math.PI - baseAngleRad : baseAngleRad);
-      const barrelEndX = enemy.x + Math.cos(angleRad) * CONST.BARREL_LENGTH;
-      const barrelEndY = enemy.y - Math.sin(angleRad) * CONST.BARREL_LENGTH;
-      this.drawPredictionPath(
-        barrelEndX,
-        barrelEndY,
-        angleRad,
-        enemy.power,
-        enemy.vehicle.bullet,
-        CONST.PREDICTION_ENEMY_COLOR,
-      );
+      this.drawPredictionPath(enemy, CONST.PREDICTION_ENEMY_COLOR);
     }
   }
 
@@ -766,21 +744,16 @@ export class MonkeysEntityRenderer {
     });
   }
 
-  private drawPredictionPath(
-    startX: number,
-    startY: number,
-    angleRad: number,
-    power: number,
-    bullet: any,
-    color = '#FFFFFF',
-  ): void {
+  /** Dashed no-wind flight path from the entity's barrel at its current aim and power. */
+  private drawPredictionPath(entity: Player | Enemy, color = '#FFFFFF'): void {
     const { ctx, gameService, cameraController, queueDraw } = this.rc;
+    const barrel = gameService.getBarrelPose(entity);
     const { positions } = gameService.simulateTrajectory(
-      startX,
-      startY,
-      angleRad,
-      power,
-      bullet,
+      barrel.x,
+      barrel.y,
+      barrel.angleRad,
+      entity.power,
+      entity.vehicle.bullet,
       true,
     );
     // Pre-convert to screen coords so the queued callback doesn't depend on camera state at flush time
