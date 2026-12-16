@@ -43,6 +43,9 @@ export class BoardRenderer {
   private readonly pickPlane: THREE.Mesh;
   private readonly selectRing: THREE.Mesh;
   private readonly cursorRing: THREE.Mesh;
+  private readonly hintRing: THREE.Mesh;
+  /** The potion pulsing as a hint, if any. */
+  private hintId: number | null = null;
   private backdrop?: THREE.Mesh;
   private readonly effects: Effects;
 
@@ -105,6 +108,7 @@ export class BoardRenderer {
 
     this.selectRing = this.makeRing(0xfff3b0, 0.9);
     this.cursorRing = this.makeRing(0x9fd8ff, 0.6);
+    this.hintRing = this.makeRing(0xffd47a, 0.9);
 
     this.glass = new THREE.MeshPhysicalMaterial({
       color: 0xffffff,
@@ -160,6 +164,22 @@ export class BoardRenderer {
   }
 
   /** Shows a fresh board, with the potions dropping in. */
+  /** Pulses the potion in a cell, to hint at a swap. */
+  showHint(cell: Cell): void {
+    const object = [...this.objects.values()].find((o) => this.cellOf(o) === cellKey(cell));
+    if (!object) return;
+    this.hintId = object.tile.id;
+    const at = this.position(cell);
+    this.hintRing.position.set(at.x, at.y, 0.025);
+    this.hintRing.visible = true;
+  }
+
+  clearHint(): void {
+    this.hintId = null;
+    this.hintRing.visible = false;
+    this.hintRing.scale.setScalar(1);
+  }
+
   async setBoard(board: Board): Promise<void> {
     this.rows = board.rows;
     this.cols = board.cols;
@@ -176,6 +196,7 @@ export class BoardRenderer {
   }
 
   setInteractive(on: boolean): void {
+    if (!on) this.clearHint();
     this.interactive = on;
     if (!on) this.clearSelection();
   }
@@ -532,9 +553,19 @@ export class BoardRenderer {
       const highlighted =
         (this.hovered && this.cellOf(object) === cellKey(this.hovered)) ||
         (this.selected && this.cellOf(object) === cellKey(this.selected));
-      const target = highlighted ? 1.12 : 1;
+      const pulse = object.tile.id === this.hintId ? 1 + 0.18 * Math.abs(Math.sin(seconds * 4.5)) : 1;
+      const target = (highlighted ? 1.12 : 1) * pulse;
       if (!object.body.userData['popping']) {
         object.body.scale.setScalar(THREE.MathUtils.lerp(object.body.scale.x, target, 0.2));
+      }
+    }
+    if (this.hintId !== null) {
+      if (!this.objects.has(this.hintId)) {
+        this.clearHint();
+      } else {
+        const wave = Math.abs(Math.sin(seconds * 4.5));
+        this.hintRing.scale.setScalar(1 + 0.25 * wave);
+        (this.hintRing.material as THREE.MeshBasicMaterial).opacity = 0.35 + 0.6 * wave;
       }
     }
 

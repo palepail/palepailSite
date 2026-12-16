@@ -24,7 +24,7 @@ export const POTIONS: Record<PotionKind, PotionInfo> = {
   venom: { kind: 'venom', name: 'Venom', icon: '🐍', shape: 'Cone flask', color: '#7fdc4a', effect: 'Poisons your target 1 each: it loses that much HP per turn, 1 less each time.' },
   arcane: { kind: 'arcane', name: 'Arcane', icon: '🔮', shape: 'Teardrop', color: '#b18cff', effect: '2 damage each, and charges your special ability.' },
   heal: { kind: 'heal', name: 'Healing', icon: '💗', shape: 'Heart bottle', color: '#ff7ab8', effect: 'Heals you 2 each.' },
-  ward: { kind: 'ward', name: 'Ward', icon: '🛡️', shape: 'Crystal', color: '#aeb7c4', effect: '2 shield each. Shield blocks enemy damage.' },
+  ward: { kind: 'ward', name: 'Ward', icon: '🛡️', shape: 'Crystal', color: '#aeb7c4', effect: '2 shield each. Shield blocks enemy damage, fades by a fifth each turn, and can’t go above your max HP.' },
 };
 
 // --- Characters --------------------------------------------------------------------------------
@@ -47,7 +47,7 @@ export const CHARACTERS: Record<PotionKind, Character> = {
     name: 'Ember',
     title: 'Pyromancer',
     icon: '🧙‍♀️',
-    hp: 45,
+    hp: 50,
     perks: ['Fire potions deal 5 damage instead of 3.', 'Low HP: win fights quickly.'],
     ability: { name: 'Fireball', description: 'Huge fire damage to your target, ignoring armor.' },
   },
@@ -74,7 +74,7 @@ export const CHARACTERS: Record<PotionKind, Character> = {
     name: 'Vex',
     title: 'Arcanist',
     icon: '🧙',
-    hp: 40,
+    hp: 45,
     perks: ['Arcane deals 3 damage instead of 2.', 'Charges the special ability twice as fast.'],
     ability: { name: 'Arcane Storm', description: 'Arcane damage to every enemy.' },
   },
@@ -83,7 +83,7 @@ export const CHARACTERS: Record<PotionKind, Character> = {
     name: 'Sage',
     title: 'Apothecary',
     icon: '🧝‍♀️',
-    hp: 50,
+    hp: 44,
     perks: ['Healing potions heal 4 instead of 2.', 'Half of any healing past full HP becomes shield, up to half your max HP.'],
     ability: { name: 'Lifebloom', description: 'Heals you a lot, and hits every enemy for half as much.' },
   },
@@ -145,7 +145,7 @@ export const AREAS: Area[] = [
       { key: 'ratking', name: 'Rat King', icon: '🐁', hp: 60, attack: 8, interval: 2, weak: ['frost'], resist: ['venom'] },
       { key: 'ooze', name: 'Great Ooze', icon: '🫠', hp: 75, attack: 6, interval: 2, sludge: 2, weak: ['fire', 'arcane'], resist: ['venom', 'frost'] },
     ],
-    boss: { key: 'cauldron', name: 'Cauldron King', icon: '👑', hp: 150, attack: 10, interval: 3, sludge: 3, weak: ['frost'], resist: ['fire'] },
+    boss: { key: 'cauldron', name: 'Cauldron King', icon: '👑', hp: 150, attack: 10, interval: 3, sludge: 3, weak: ['frost'], resist: ['venom'] },
   },
   {
     name: 'The Flooded Crypt',

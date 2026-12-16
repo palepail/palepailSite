@@ -96,7 +96,11 @@ export interface AbilityResult {
 export type EnemyEvent =
   | { type: 'poison'; uid: number; damage: number; killed: boolean }
   | { type: 'attack'; uid: number; damage: number; blocked: number; sludge: number; reflected: number }
-  | { type: 'secondWind'; hp: number };
+  | { type: 'secondWind'; hp: number }
+  | { type: 'fade'; amount: number };
+
+/** Shield left over at the end of each enemy turn loses this share. */
+export const SHIELD_FADE = 0.2;
 
 export type Reward =
   | { type: 'relic'; relic: RelicId }
@@ -346,6 +350,8 @@ export function playerTurn(state: RunState, steps: Step[]): TurnResult {
       ? Math.max(0, Math.min(Math.floor((heal - result.healed) / 2), Math.floor(state.maxHp / 2) - state.shield - fromWard))
       : 0;
   result.shielded = fromWard + overheal;
+  // Shield never goes above max HP.
+  result.shielded = Math.max(0, Math.min(result.shielded, state.maxHp - state.shield));
   state.shield += result.shielded;
   const charge = (state.character === 'arcane' ? 2 : 1) * (has(state, 'manaPrism') ? 1.5 : 1);
   result.mana = Math.min(Math.round(weighted.arcane * charge), state.maxMana - state.mana);
@@ -459,6 +465,12 @@ export function enemyTurn(state: RunState): EnemyEvent[] {
       events.push({ type: 'secondWind', hp: state.hp });
     }
     if (state.hp <= 0) break;
+  }
+  // Shield fades a little each turn, so it has to be kept up rather than stockpiled.
+  const fade = Math.ceil(state.shield * SHIELD_FADE);
+  if (fade > 0 && state.hp > 0) {
+    state.shield -= fade;
+    events.push({ type: 'fade', amount: fade });
   }
   if (!alive(state).some((e) => e.uid === state.targetUid)) state.targetUid = alive(state)[0]?.uid ?? 0;
   return events;

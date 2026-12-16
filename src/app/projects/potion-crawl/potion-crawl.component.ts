@@ -69,6 +69,8 @@ interface Floater {
 }
 
 const BOARD_SIZE = 7;
+/** How long the player can sit idle in a battle before a potion is pulsed as a hint. */
+const HINT_DELAY_MS = 5000;
 const BEST_KEY = 'potionCrawl.best';
 
 const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -163,6 +165,7 @@ export class PotionCrawlComponent implements AfterViewInit, OnDestroy {
   private rng: Rng = createRng(Date.now());
   private nextFloater = 1;
   private destroyed = false;
+  private hintTimer?: ReturnType<typeof setTimeout>;
 
   constructor() {
     // Music follows the screen: calm on the map, driving in battle, its own tune for bosses and shops.
@@ -195,15 +198,20 @@ export class PotionCrawlComponent implements AfterViewInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.destroyed = true;
+    clearTimeout(this.hintTimer);
     this.renderer?.dispose();
     this.audio.dispose();
   }
 
   // --- Run flow --------------------------------------------------------------------------------
 
-  /** Browsers only allow sound after the player interacts with the page. */
-  unlockAudio(): void {
+  /**
+   * Any click, tap or key press in the game: starts audio (browsers only allow sound after an
+   * interaction) and restarts the hint timer.
+   */
+  onActivity(): void {
     this.audio.unlock();
+    if (this.phase() === 'battle' && !this.busy()) this.scheduleHint();
   }
 
   toggleSound(): void {
@@ -415,6 +423,7 @@ export class PotionCrawlComponent implements AfterViewInit, OnDestroy {
     if (this.destroyed) return;
     this.busy.set(false);
     this.renderer?.setInteractive(true);
+    this.scheduleHint();
   }
 
   private async swap(a: Cell, b: Cell): Promise<void> {
@@ -426,6 +435,7 @@ export class PotionCrawlComponent implements AfterViewInit, OnDestroy {
     if (idA === undefined || idB === undefined) return;
 
     this.busy.set(true);
+    this.cancelHint();
     this.renderer.setInteractive(false);
     const result = board.trySwap(a, b);
     await this.renderer.playSwap(a, b, idA, idB, result.valid);
@@ -522,9 +532,13 @@ export class PotionCrawlComponent implements AfterViewInit, OnDestroy {
           this.say(`${enemy?.name} spits sludge onto your potions!`);
           await this.renderer?.sync(board);
         }
-      } else {
+      } else if (event.type === 'secondWind') {
         this.float(0, 'Second Wind!', 'heal');
         this.say('Your Second Wind keeps you on your feet!');
+      } else {
+        this.float(0, `🛡 -${event.amount} faded`, 'shield');
+        this.refresh();
+        continue;
       }
       this.refresh();
       await pause(200);
@@ -542,11 +556,29 @@ export class PotionCrawlComponent implements AfterViewInit, OnDestroy {
   private finishTurn(): void {
     this.busy.set(false);
     this.renderer?.setInteractive(this.phase() === 'battle');
+    this.scheduleHint();
+  }
+
+  /** After a few idle seconds in battle, pulse a potion that has a valid swap. */
+  private scheduleHint(): void {
+    this.cancelHint();
+    if (this.phase() !== 'battle') return;
+    this.hintTimer = setTimeout(() => {
+      if (this.phase() !== 'battle' || this.busy() || this.destroyed) return;
+      const move = this.board?.findMove();
+      if (move) this.renderer?.showHint(move[0]);
+    }, HINT_DELAY_MS);
+  }
+
+  private cancelHint(): void {
+    clearTimeout(this.hintTimer);
+    this.renderer?.clearHint();
   }
 
   private async winFight(): Promise<void> {
     const run = this.run;
     if (!run) return;
+    this.cancelHint();
     this.renderer?.setInteractive(false);
     this.busy.set(false);
     await pause(400);
@@ -562,6 +594,7 @@ export class PotionCrawlComponent implements AfterViewInit, OnDestroy {
 
   private gameOver(): void {
     if (!this.run) return;
+    this.cancelHint();
     this.renderer?.setInteractive(false);
     this.busy.set(false);
     this.saveBest(this.run, false);
@@ -572,6 +605,7 @@ export class PotionCrawlComponent implements AfterViewInit, OnDestroy {
   }
 
   private showMap(): void {
+    this.cancelHint();
     this.renderer?.setInteractive(false);
     this.phase.set('map');
     this.refresh();

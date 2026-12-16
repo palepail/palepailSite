@@ -155,6 +155,17 @@ export class Board {
 
   /** Whether any swap would make a match. */
   hasMove(): boolean {
+    return this.validMoves(true).length > 0;
+  }
+
+  /** A swap that would make a match, picked at random (for hints), or null if there's none. */
+  findMove(random: () => number = Math.random): [Cell, Cell] | null {
+    const moves = this.validMoves(false);
+    return moves.length ? moves[Math.floor(random() * moves.length)] : null;
+  }
+
+  private validMoves(firstOnly: boolean): [Cell, Cell][] {
+    const moves: [Cell, Cell][] = [];
     for (let r = 0; r < this.rows; r++) {
       for (let c = 0; c < this.cols; c++) {
         for (const next of [{ r, c: c + 1 }, { r: r + 1, c }]) {
@@ -162,15 +173,20 @@ export class Board {
           const a = this.grid[r][c];
           const b = this.grid[next.r][next.c];
           if (!a || !b || a.kind === 'sludge' || b.kind === 'sludge') continue;
-          if (a.special === 'elixir' || b.special === 'elixir') return true;
-          this.swapTiles({ r, c }, next);
-          const works = this.findGroups().length > 0;
-          this.swapTiles({ r, c }, next);
-          if (works) return true;
+          let works = a.special === 'elixir' || b.special === 'elixir';
+          if (!works) {
+            this.swapTiles({ r, c }, next);
+            works = this.findGroups().length > 0;
+            this.swapTiles({ r, c }, next);
+          }
+          if (works) {
+            moves.push([{ r, c }, next]);
+            if (firstOnly) return moves;
+          }
         }
       }
     }
-    return false;
+    return moves;
   }
 
   /** Rearranges the tiles so there's no match and at least one move. Returns the moves. */

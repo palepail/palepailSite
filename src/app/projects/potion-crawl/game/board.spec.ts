@@ -176,6 +176,15 @@ describe('Board', () => {
     expect(cascades).toBeGreaterThan(0);
   });
 
+  it('finds a swap that really makes a match, for hints', () => {
+    for (let seed = 1; seed <= 20; seed++) {
+      const board = new Board(7, 7, createRng(seed));
+      const move = board.findMove(createRng(seed + 100));
+      expect(move).not.toBeNull();
+      expect(board.trySwap(move![0], move![1]).valid).toBe(true);
+    }
+  });
+
   it('drops favoured potions more often', () => {
     const share = (weights: Record<string, number>) => {
       let fire = 0;

@@ -130,10 +130,19 @@ describe('run', () => {
 
   it('enemies count down, attack at 0, and shields block first', () => {
     const state = runWith([enemy(1, 50)], 'venom', { shield: 3 });
-    expect(enemyTurn(state)).toEqual([]);
-    expect(enemyTurn(state)).toEqual([{ type: 'attack', uid: 1, damage: 2, blocked: 3, sludge: 0, reflected: 0 }]);
-    expect(state.hp).toBe(38);
+    // No attack yet; the shield fades by 20% (rounded up).
+    expect(enemyTurn(state)).toEqual([{ type: 'fade', amount: 1 }]);
+    expect(enemyTurn(state)).toEqual([{ type: 'attack', uid: 1, damage: 3, blocked: 2, sludge: 0, reflected: 0 }]);
+    expect(state.hp).toBe(37);
     expect(state.enemies[0].countdown).toBe(2);
+  });
+
+  it('shield fades each turn and never goes above max HP', () => {
+    const state = runWith([enemy(1, 500, { countdown: 9 })], 'venom', { shield: 10 });
+    enemyTurn(state);
+    expect(state.shield).toBe(8);
+    playerTurn(state, [step(1, { ward: 40 })]);
+    expect(state.shield).toBe(state.maxHp);
   });
 
   it('poison ticks on the enemy turn and wears off', () => {
