@@ -39,6 +39,7 @@
     "@angular/build": "^22.2.2",
     "@angular/cli": "^22.2.2",
     "@angular/compiler-cli": "^22.2.2",
+    "@types/matter-js": "^0.20.2",
     "@types/three": "^0.187.0",
     "jsdom": "^27.1.0",
     "typescript": "~6.0.3",

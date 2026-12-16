@@ -12,15 +12,14 @@ import { RouterLink } from '@angular/router';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { LeaderboardService } from '../../services/leaderboard.service';
+import { MAX_TYPE, POTION_RADII, PotionWorld } from './physics';
 
-// Matter.js imports
-declare var Matter: any;
-
-interface Potion {
-  body: any; // Matter.js body
-  type: number; // 0-10 (small potion to large potion)
+/** A short expanding ring where two potions merged. */
+interface MergeRing {
+  x: number;
+  y: number;
   color: string;
-  active: boolean;
+  age: number;
 }
 
 enum GameState {
@@ -51,21 +50,9 @@ export class PotionDropComponent implements OnInit, OnDestroy {
   @ViewChild('mobileInput') mobileInput!: ElementRef<HTMLInputElement>;
   private ctx!: CanvasRenderingContext2D;
 
-  // Matter.js physics
-  private engine: any;
-  private world: any;
-  private runner: any;
-  private matterRender: any;
-
-  // Matter.js functions (loaded dynamically)
-  private Engine: any;
-  private Render: any;
-  private Runner: any;
-  private Bodies: any;
-  private World: any;
-  private Events: any;
-  private Body: any;
-  private Composite: any;
+  // Physics (see physics.ts)
+  private world!: PotionWorld;
+  private rings: MergeRing[] = [];
 
   // Game state
   currentState: GameState = GameState.MENU;
@@ -82,7 +69,6 @@ export class PotionDropComponent implements OnInit, OnDestroy {
   private canvasScale = 1;
 
   // Potion constants
-  private readonly POTION_TYPES = 11;
   private readonly POTION_COLORS = [
     '#FF6B6B', // Small potion
     '#FF8E53', // Medium potion
@@ -96,7 +82,11 @@ export class PotionDropComponent implements OnInit, OnDestroy {
     '#98D8C8', // Mythical potion
     '#F7DC6F', // Divine potion
   ];
-  private readonly POTION_RADII = [13, 17, 21, 26, 33, 42, 52, 66, 85, 108, 137];
+  private readonly POTION_RADII = POTION_RADII;
+  private readonly CONTAINER_WIDTH = 320;
+  private readonly CONTAINER_TOP = 70;
+  /** Where dropped potions start, above the danger line. */
+  private readonly DROP_Y = 45;
 
   // Container positioning
   private get containerBottom(): number {
@@ -104,8 +94,9 @@ export class PotionDropComponent implements OnInit, OnDestroy {
   }
 
   // Game state
-  potions: Potion[] = [];
   nextPotionType = 0;
+  /** The potion after the next one, shown in the corner. */
+  private afterNextType = 0;
   score = 0;
   gameOver = false;
 
@@ -120,7 +111,6 @@ export class PotionDropComponent implements OnInit, OnDestroy {
 
   // Mouse tracking
   mouseX = this.CANVAS_SIZE / 2; // Default to center
-  private ignoreNextMouseUp = false; // Flag to ignore mouse up after starting game
 
   // Leaderboard
   leaderboardNameInput = '';
@@ -173,52 +163,15 @@ export class PotionDropComponent implements OnInit, OnDestroy {
   constructor(private cdr: ChangeDetectorRef, private leaderboardService: LeaderboardService) {}
 
   ngOnInit() {
-    this.loadMatterJS().then(() => {
-      this.initializeGame();
-      this.startGameLoop();
-    });
+    this.initializeGame();
+    this.startGameLoop();
   }
 
   ngOnDestroy() {
     if (this.animationFrameId) {
       cancelAnimationFrame(this.animationFrameId);
     }
-    if (this.runner && this.Runner) {
-      this.Runner.stop(this.runner);
-    }
-  }
-
-  private loadMatterJS(): Promise<void> {
-    return new Promise((resolve, reject) => {
-      // Check if Matter.js is already loaded
-      if (typeof Matter !== 'undefined') {
-        this.setupMatterFunctions();
-        resolve();
-        return;
-      }
-
-      // Create script element
-      const script = document.createElement('script');
-      script.src = 'https://cdnjs.cloudflare.com/ajax/libs/matter-js/0.19.0/matter.min.js';
-      script.onload = () => {
-        this.setupMatterFunctions();
-        resolve();
-      };
-      script.onerror = () => reject(new Error('Failed to load Matter.js'));
-      document.head.appendChild(script);
-    });
-  }
-
-  private setupMatterFunctions() {
-    const matter = (window as any).Matter;
-    this.Engine = matter.Engine;
-    this.Render = matter.Render;
-    this.Runner = matter.Runner;
-    this.Bodies = matter.Bodies;
-    this.World = matter.World;
-    this.Events = matter.Events;
-    this.Body = matter.Body;
-    this.Composite = matter.Composite;
+    this.world?.dispose();
   }
 
   private initializeGame() {
@@ -228,86 +181,25 @@ export class PotionDropComponent implements OnInit, OnDestroy {
   private setupCanvas() {
     const canvas = this.canvas.nativeElement;
     const isMobile = window.innerWidth <= 768;
-    if (isMobile) {
-      const maxCanvasSize = Math.min(window.innerWidth - 32, this.CANVAS_SIZE);
-      const scale = maxCanvasSize / this.CANVAS_SIZE;
-      this.canvasScale = scale;
-      canvas.width = maxCanvasSize;
-      canvas.height = (this.CANVAS_SIZE + this.CANVAS_UI_HEIGHT) * scale;
-      this.ctx = canvas.getContext('2d')!;
-      this.ctx.scale(scale, scale);
-    } else {
-      this.canvasScale = 1;
-      canvas.width = this.CANVAS_SIZE;
-      canvas.height = this.CANVAS_SIZE + this.CANVAS_UI_HEIGHT;
-      this.ctx = canvas.getContext('2d')!;
-    }
+    const scale = isMobile ? Math.min(window.innerWidth - 32, this.CANVAS_SIZE) / this.CANVAS_SIZE : 1;
+    this.canvasScale = scale;
+    // Draw at the screen's real pixel density so potions stay sharp on high-resolution screens.
+    const dpr = Math.min(window.devicePixelRatio || 1, 3);
+    const width = this.CANVAS_SIZE * scale;
+    const height = (this.CANVAS_SIZE + this.CANVAS_UI_HEIGHT) * scale;
+    canvas.width = Math.round(width * dpr);
+    canvas.height = Math.round(height * dpr);
+    canvas.style.width = `${width}px`;
+    canvas.style.height = `${height}px`;
+    this.ctx = canvas.getContext('2d')!;
+    this.ctx.setTransform(scale * dpr, 0, 0, scale * dpr, 0, 0);
 
-    // Initialize Matter.js physics engine
-    this.engine = this.Engine.create({
-      gravity: { x: 0, y: 1 } // Same gravity as fruits-maker
-    });
-    this.world = this.engine.world;
-
-    // Create boundaries (walls and floor)
-    const wallOptions = {
-      isStatic: true,
-      render: {
-        fillStyle: 'rgba(102, 126, 234, 0.3)',
-        strokeStyle: 'rgba(102, 126, 234, 0.5)',
-        lineWidth: 2
-      }
-    };
-
-    const containerWidth = 320;
-    const containerX = (this.CANVAS_SIZE - containerWidth) / 2;
-
-    // Create boundaries - position them at the container boundaries
-    const ground = this.Bodies.rectangle(
-      this.CANVAS_SIZE / 2,
-      this.containerBottom + 10,
-      this.CANVAS_SIZE,
-      20,
-      wallOptions
-    );
-
-    const leftWall = this.Bodies.rectangle(
-      containerX - 10,
-      (70 + this.containerBottom) / 2,  // Center of container area
-      20,
-      this.containerBottom - 70,  // Height of container area
-      wallOptions
-    );
-
-    const rightWall = this.Bodies.rectangle(
-      containerX + containerWidth + 10,
-      (70 + this.containerBottom) / 2,  // Center of container area
-      20,
-      this.containerBottom - 70,  // Height of container area
-      wallOptions
-    );
-
-    // Add boundaries to world
-    this.World.add(this.world, [ground, leftWall, rightWall]);
-
-    // Start the physics engine
-    this.runner = this.Runner.create();
-    this.Runner.run(this.runner, this.engine);
-
-    // Set up collision detection for merging
-    this.Events.on(this.engine, 'collisionStart', (event: any) => {
-      event.pairs.forEach((pair: any) => {
-        const { bodyA, bodyB } = pair;
-
-        // Check if both bodies are potions and same type
-        const potionA = this.potions.find(p => p.body === bodyA);
-        const potionB = this.potions.find(p => p.body === bodyB);
-
-        if (potionA && potionB && potionA.type === potionB.type && potionA.type < this.POTION_TYPES - 1) {
-          // Merge potions
-          this.mergePotions(potionA, potionB);
-        }
-      });
+    const left = (this.CANVAS_SIZE - this.CONTAINER_WIDTH) / 2;
+    this.world = new PotionWorld({
+      left,
+      right: left + this.CONTAINER_WIDTH,
+      top: this.CONTAINER_TOP,
+      bottom: this.containerBottom,
     });
 
     // Set up input event listeners
@@ -328,27 +220,46 @@ export class PotionDropComponent implements OnInit, OnDestroy {
       }
     });
 
-    canvas.addEventListener('touchstart', (event) => {
+    // Touch: put a finger down and drag to aim, lift to drop. Only touches that start during
+    // play drop a potion, so the tap on "Play" doesn't drop one too.
+    const touchX = (touch: Touch) => (touch.clientX - canvas.getBoundingClientRect().left) / this.canvasScale;
+    let aiming = false;
+    canvas.addEventListener(
+      'touchstart',
+      (event) => {
+        event.preventDefault();
+        const touch = event.touches[0];
+        this.mouseX = touchX(touch);
+        aiming = this.currentState === GameState.PLAYING;
+        if (aiming) return; // drop on release
+        if (this.currentState === GameState.MENU) {
+          this.handleMenuClick(event);
+        } else if (this.currentState === GameState.GAME_OVER) {
+          this.handleGameOverClick(event);
+        } else if (this.currentState === GameState.LEADERBOARD) {
+          this.handleLeaderboardClick(event);
+        }
+      },
+      { passive: false },
+    );
+    canvas.addEventListener(
+      'touchmove',
+      (event) => {
+        event.preventDefault();
+        this.mouseX = touchX(event.touches[0]);
+      },
+      { passive: false },
+    );
+    canvas.addEventListener('touchend', (event) => {
       event.preventDefault();
-      const rect = canvas.getBoundingClientRect();
-      const touch = event.touches[0];
-      this.mouseX = (touch.clientX - rect.left) / this.canvasScale;
-
-      if (this.currentState === GameState.PLAYING) {
-        this.handleGameClick(event);
-      } else if (this.currentState === GameState.MENU) {
-        this.handleMenuClick(event);
-      } else if (this.currentState === GameState.GAME_OVER) {
-        this.handleGameOverClick(event);
-      } else if (this.currentState === GameState.LEADERBOARD) {
-        this.handleLeaderboardClick(event);
-      }
+      if (aiming && this.currentState === GameState.PLAYING) this.handleGameClick(event);
+      aiming = false;
     });
   }
 
   private startGameLoop() {
     const gameLoop = (currentTime: number) => {
-      const deltaTime = currentTime - this.lastTime;
+      const deltaTime = this.lastTime ? currentTime - this.lastTime : 0;
       this.lastTime = currentTime;
 
       this.update(deltaTime);
@@ -361,97 +272,17 @@ export class PotionDropComponent implements OnInit, OnDestroy {
   }
 
   private update(deltaTime: number) {
+    this.rings = this.rings.filter((ring) => (ring.age += deltaTime) < 450);
     if (this.currentState !== GameState.PLAYING) return;
 
-    // Update physics
-    this.updatePhysics();
-
-    // Check for merges
-    this.checkMerges();
-
-    // Check game over
-    this.checkGameOver();
-
-    // Next potion generation is handled in handleGameClick
-  }
-
-  private updatePhysics() {
-    // Matter.js handles physics automatically - no custom physics needed
-    // Just clean up inactive potions from the world
-    this.potions = this.potions.filter(potion => {
-      if (!potion.active && potion.body) {
-        this.World.remove(this.world, potion.body);
-        return false;
-      }
-      return true;
-    });
-  }
-
-
-
-
-
-  private createPotion(x: number, y: number, type: number, isStatic: boolean = false): Potion {
-    const radius = this.POTION_RADII[type];
-    const color = this.POTION_COLORS[type];
-
-    // Create Matter.js body
-    const body = this.Bodies.circle(x, y, radius, {
-      restitution: 0.3, // Same as fruits-maker
-      friction: 0.5,    // Same as fruits-maker
-      isStatic: isStatic,
-      render: {
-        fillStyle: color,
-        strokeStyle: 'rgba(255, 255, 255, 0.3)',
-        lineWidth: 2
-      }
-    });
-
-    body.fruitType = type; // Store type on body for collision detection
-
-    // Create potion object
-    const potion: Potion = {
-      body: body,
-      type: type,
-      color: color,
-      active: true
-    };
-
-    // Add to world and potions array
-    this.World.add(this.world, body);
-    this.potions.push(potion);
-
-    return potion;
-  }
-
-  private mergePotions(potionA: Potion, potionB: Potion) {
-    // Calculate merge position
-    const x = (potionA.body.position.x + potionB.body.position.x) / 2;
-    const y = (potionA.body.position.y + potionB.body.position.y) / 2;
-
-    // Remove old potions from world and array
-    this.World.remove(this.world, potionA.body);
-    this.World.remove(this.world, potionB.body);
-    potionA.active = false;
-    potionB.active = false;
-
-    // Create new larger potion
-    const newType = potionA.type + 1;
-    if (newType < this.POTION_TYPES) {
-      const newPotion = this.createPotion(x, y, newType, false);
-      newPotion.body.fruitType = newType;
-
-      // Add some upward velocity for visual effect (like fruits-maker)
-      this.Body.setVelocity(newPotion.body, { x: 0, y: -2 });
-
-      // Add score
-      this.score += (newType + 1) * 10;
+    // Physics runs in fixed steps inside the world, so it feels the same at any frame rate.
+    for (const merge of this.world.step(deltaTime)) {
+      this.score += merge.points;
+      const color = this.POTION_COLORS[Math.min(merge.type, MAX_TYPE)];
+      this.rings.push({ x: merge.x, y: merge.y, color, age: 0 });
     }
-  }
 
-  private checkMerges() {
-    // Merging is now handled by Matter.js collision events
-    // This method is kept for compatibility but does nothing
+    this.checkGameOver();
   }
 
   private checkGameOver() {
@@ -462,23 +293,8 @@ export class PotionDropComponent implements OnInit, OnDestroy {
       return;
     }
 
-    let potionAboveThreshold = false;
-    for (const potion of this.potions) {
-      const midpointX = potion.body.position.x;
-      const midpointY = potion.body.position.y;
-      const containerWidth = 320;
-      const containerX = (this.CANVAS_SIZE - containerWidth) / 2;
-      // Check if midpoint is outside container (above top, below bottom, left of left wall, or right of right wall)
-      if (potion.active && (
-        midpointY < 70 || 
-        midpointY > this.containerBottom ||
-        midpointX < containerX ||
-        midpointX > containerX + containerWidth
-      )) {
-        potionAboveThreshold = true;
-        break;
-      }
-    }
+    // Only potions that have settled above the danger line count, not ones still falling.
+    const potionAboveThreshold = this.world.overflowing();
 
     if (potionAboveThreshold) {
       // Start or continue the warning timer
@@ -568,45 +384,41 @@ export class PotionDropComponent implements OnInit, OnDestroy {
     this.drawCauldron();
 
     // Draw potions
-    for (const potion of this.potions) {
-      if (!potion.active) continue;
-
-      this.ctx.fillStyle = potion.color;
-      this.ctx.beginPath();
-      this.ctx.arc(
-        potion.body.position.x,
-        potion.body.position.y,
-        this.POTION_RADII[potion.type],
-        0,
-        Math.PI * 2
-      );
-      this.ctx.fill();
-
-      // Add border
-      this.ctx.strokeStyle = '#333';
-      this.ctx.lineWidth = 1;
-      this.ctx.stroke();
+    for (const potion of this.world.all()) {
+      const { position, angle, circleRadius } = potion.body;
+      this.drawPotion(position.x, position.y, circleRadius ?? this.POTION_RADII[potion.type], potion.type, angle, 1);
     }
 
-    // Draw mouse-following potion preview (always show next potion)
+    // Merge rings
+    for (const ring of this.rings) {
+      const t = ring.age / 450;
+      this.ctx.strokeStyle = ring.color;
+      this.ctx.globalAlpha = 1 - t;
+      this.ctx.lineWidth = 3;
+      this.ctx.beginPath();
+      this.ctx.arc(ring.x, ring.y, 10 + t * 40, 0, Math.PI * 2);
+      this.ctx.stroke();
+    }
+    this.ctx.globalAlpha = 1;
+
+    // The potion about to drop, with a guide line showing where it will fall
     if (this.currentState === GameState.PLAYING) {
-      const containerWidth = 320;
-      const containerX = (this.CANVAS_SIZE - containerWidth) / 2;
+      const containerX = (this.CANVAS_SIZE - this.CONTAINER_WIDTH) / 2;
       const potionRadius = this.POTION_RADII[this.nextPotionType];
       const constrainedX = Math.max(
         containerX + potionRadius,
-        Math.min(containerX + containerWidth - potionRadius, this.mouseX)
+        Math.min(containerX + this.CONTAINER_WIDTH - potionRadius, this.mouseX),
       );
-
-      this.ctx.fillStyle = this.POTION_COLORS[this.nextPotionType];
-      this.ctx.globalAlpha = 0.7; // Semi-transparent
-      this.ctx.beginPath();
-      this.ctx.arc(constrainedX, 50, potionRadius, 0, Math.PI * 2);
-      this.ctx.fill();
-      this.ctx.strokeStyle = '#666';
+      this.ctx.strokeStyle = 'rgba(52, 73, 94, 0.25)';
       this.ctx.lineWidth = 2;
+      this.ctx.setLineDash([4, 6]);
+      this.ctx.beginPath();
+      this.ctx.moveTo(constrainedX, this.DROP_Y + potionRadius);
+      this.ctx.lineTo(constrainedX, this.containerBottom);
       this.ctx.stroke();
-      this.ctx.globalAlpha = 1.0; // Reset alpha
+      this.ctx.setLineDash([]);
+      const ready = Date.now() - this.lastDropTime >= this.DROP_COOLDOWN;
+      this.drawPotion(constrainedX, this.DROP_Y, potionRadius, this.nextPotionType, 0, ready ? 0.9 : 0.4);
     }
 
     // Draw game over warning timer
@@ -631,19 +443,7 @@ export class PotionDropComponent implements OnInit, OnDestroy {
     }
 
     // Draw next potion preview
-    this.ctx.fillStyle = this.POTION_COLORS[this.nextPotionType];
-    this.ctx.beginPath();
-    this.ctx.arc(
-      70,
-      this.CANVAS_SIZE + 65,
-      this.POTION_RADII[this.nextPotionType] * 0.5,
-      0,
-      Math.PI * 2
-    );
-    this.ctx.fill();
-    this.ctx.strokeStyle = '#333';
-    this.ctx.lineWidth = 1;
-    this.ctx.stroke();
+    this.drawPotion(70, this.CANVAS_SIZE + 65, this.POTION_RADII[this.afterNextType] * 0.6, this.afterNextType, 0, 1);
 
     this.ctx.fillStyle = '#333';
     this.ctx.font = '16px Arial';
@@ -787,6 +587,54 @@ export class PotionDropComponent implements OnInit, OnDestroy {
     this.ctx.strokeStyle = '#2c3e50';
     this.ctx.lineWidth = 1;
     this.ctx.strokeRect(containerX + 2, containerY + 2, containerWidth - 4, containerHeight - 4);
+
+    // The danger line: potions that settle above it end the game.
+    this.ctx.strokeStyle = this.gameOverWarningStartTime ? 'rgba(231, 76, 60, 0.9)' : 'rgba(231, 76, 60, 0.35)';
+    this.ctx.lineWidth = 2;
+    this.ctx.setLineDash([8, 6]);
+    this.ctx.beginPath();
+    this.ctx.moveTo(containerX, containerY);
+    this.ctx.lineTo(containerX + containerWidth, containerY);
+    this.ctx.stroke();
+    this.ctx.setLineDash([]);
+  }
+
+  /**
+   * A round potion: coloured liquid, a shine, and a cork that turns with the potion so you can
+   * see it roll.
+   */
+  private drawPotion(x: number, y: number, radius: number, type: number, angle: number, alpha: number) {
+    const ctx = this.ctx;
+    const color = this.POTION_COLORS[type];
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.translate(x, y);
+    ctx.rotate(angle);
+    // Cork
+    ctx.fillStyle = '#a5743f';
+    ctx.fillRect(-radius * 0.22, -radius * 1.12, radius * 0.44, radius * 0.3);
+    // Bottle
+    const gradient = ctx.createRadialGradient(-radius * 0.35, -radius * 0.35, radius * 0.1, 0, 0, radius);
+    gradient.addColorStop(0, '#ffffff');
+    gradient.addColorStop(0.25, color);
+    gradient.addColorStop(1, color);
+    ctx.fillStyle = gradient;
+    ctx.beginPath();
+    ctx.arc(0, 0, radius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(0, 0, 0, 0.35)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    // Size number, so similar colours are easy to tell apart
+    if (radius > 16) {
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+      ctx.font = `bold ${Math.round(radius * 0.6)}px Arial`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(String(type + 1), 0, radius * 0.05);
+      ctx.textBaseline = 'alphabetic';
+    }
+    ctx.restore();
   }
 
   private isClickInButton(
@@ -854,20 +702,10 @@ export class PotionDropComponent implements OnInit, OnDestroy {
     }
     this.lastDropTime = currentTime;
 
-    // Drop the next potion at the current mouse position
-    const containerWidth = 320;
-    const containerX = (this.CANVAS_SIZE - containerWidth) / 2;
-    const potionRadius = this.POTION_RADII[this.nextPotionType];
-    const constrainedX = Math.max(
-      containerX + potionRadius,
-      Math.min(containerX + containerWidth - potionRadius, this.mouseX)
-    );
-
-    // Create and drop the potion
-    this.createPotion(constrainedX, 50, this.nextPotionType, false);
-
-    // Generate next potion type
-    this.nextPotionType = Math.floor(Math.random() * 5); // 0-4 for variety
+    // Drop the next potion where the pointer is, and line up the one after.
+    this.world.drop(this.mouseX, this.DROP_Y, this.nextPotionType);
+    this.nextPotionType = this.afterNextType;
+    this.afterNextType = PotionWorld.randomDropType();
   }
 
   private handleMenuClick(event: MouseEvent | TouchEvent) {
@@ -943,7 +781,6 @@ export class PotionDropComponent implements OnInit, OnDestroy {
 
   private startGame() {
     // Reset game state
-    this.potions = [];
     this.nextPotionType = 0;
     this.score = 0;
     this.gameOver = false;
@@ -952,48 +789,9 @@ export class PotionDropComponent implements OnInit, OnDestroy {
     this.showingGameOverTimer = false;
     this.lastDropTime = 0;
 
-    // Clear Matter.js world
-    this.World.clear(this.world, false);
-    this.potions = [];
-
-    // Re-add boundaries
-    const wallOptions = {
-      isStatic: true,
-      render: {
-        fillStyle: 'rgba(102, 126, 234, 0.3)',
-        strokeStyle: 'rgba(102, 126, 234, 0.5)',
-        lineWidth: 2
-      }
-    };
-
-    const containerWidth = 320;
-    const containerX = (this.CANVAS_SIZE - containerWidth) / 2;
-
-    const ground = this.Bodies.rectangle(
-      this.CANVAS_SIZE / 2,
-      this.containerBottom + 10,
-      this.CANVAS_SIZE,
-      20,
-      wallOptions
-    );
-
-    const leftWall = this.Bodies.rectangle(
-      containerX - 10,
-      (70 + this.containerBottom) / 2,  // Center of container area
-      20,
-      this.containerBottom - 70,  // Height of container area
-      wallOptions
-    );
-
-    const rightWall = this.Bodies.rectangle(
-      containerX + containerWidth + 10,
-      (70 + this.containerBottom) / 2,  // Center of container area
-      20,
-      this.containerBottom - 70,  // Height of container area
-      wallOptions
-    );
-
-    this.World.add(this.world, [ground, leftWall, rightWall]);
+    this.world.clear();
+    this.rings = [];
+    this.afterNextType = PotionWorld.randomDropType();
 
     this.currentState = GameState.PLAYING;
   }
