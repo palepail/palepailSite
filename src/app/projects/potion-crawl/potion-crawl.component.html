@@ -8,9 +8,38 @@
   </header>
 
   <div class="crawl-layout">
-    <section class="arena" [class.hurt]="hurt()" aria-label="Game">
-      <!-- Enemies, or where you are -->
-      @if (enemies().length) {
+    <section
+      class="arena"
+      [class.hurt]="hurt()"
+      aria-label="Game"
+      (pointerdown)="unlockAudio()"
+      (keydown)="unlockAudio()"
+    >
+      <div class="topbar">
+        <span class="location" [title]="locationDetail()">{{ location() }}</span>
+        <span class="audio-controls">
+          <button
+            type="button"
+            [attr.aria-pressed]="sound()"
+            [title]="sound() ? 'Turn sound effects off' : 'Turn sound effects on'"
+            (click)="toggleSound()"
+          >
+            {{ sound() ? '🔊' : '🔇' }}<span class="sr-only">Sound effects</span>
+          </button>
+          <button
+            type="button"
+            [class.off]="!music()"
+            [attr.aria-pressed]="music()"
+            [title]="music() ? 'Turn music off' : 'Turn music on'"
+            (click)="toggleMusic()"
+          >
+            🎵<span class="sr-only">Music</span>
+          </button>
+        </span>
+      </div>
+
+      <!-- The play field: enemies above the board, with screens laid over both -->
+      <div class="field">
         <div class="enemies">
           @for (enemy of enemies(); track enemy.uid) {
             <button
@@ -37,25 +66,38 @@
                 <span class="bar-text">{{ enemy.hp }} / {{ enemy.maxHp }}</span>
               </span>
               @if (enemy.hp > 0) {
-                <span class="enemy-intent" [title]="'Attacks for ' + enemy.attack + ' every ' + enemy.interval + ' turn(s)'">
-                  <span class="countdown" [class.soon]="enemy.countdown === 1">{{ enemy.countdown }}</span>
+                <span
+                  class="enemy-intent"
+                  [title]="'Attacks for ' + enemy.attack + ' every ' + enemy.interval + ' turn(s)'"
+                >
+                  <span class="countdown" [class.soon]="enemy.countdown === 1">{{
+                    enemy.countdown
+                  }}</span>
                   {{ enemyIntent(enemy) }}
                 </span>
                 <span class="enemy-tags">
                   @for (element of enemy.weak; track element) {
-                    <span class="tag weak" [title]="'Weak to ' + element">{{ elementIcon(element) }}✕1.5</span>
+                    <span class="tag weak" [title]="'Weak to ' + element"
+                      >{{ elementIcon(element) }}✕1.5</span
+                    >
                   }
                   @for (element of enemy.resist; track element) {
-                    <span class="tag resist" [title]="'Resists ' + element">{{ elementIcon(element) }}½</span>
+                    <span class="tag resist" [title]="'Resists ' + element"
+                      >{{ elementIcon(element) }}½</span
+                    >
                   }
                   @if (enemy.poison) {
                     <span class="tag poison" title="Poison">☠{{ enemy.poison }}</span>
                   }
                   @if (enemy.armor) {
-                    <span class="tag" title="Ignores this much damage each turn">🛡{{ enemy.armor }}</span>
+                    <span class="tag" title="Ignores this much damage each turn"
+                      >🛡{{ enemy.armor }}</span
+                    >
                   }
                   @if (enemy.sludge) {
-                    <span class="tag" title="Turns potions into sludge when it attacks">🫧{{ enemy.sludge }}</span>
+                    <span class="tag" title="Turns potions into sludge when it attacks"
+                      >🫧{{ enemy.sludge }}</span
+                    >
                   }
                 </span>
               }
@@ -65,30 +107,19 @@
             </button>
           }
         </div>
-      } @else {
-        <div class="area-banner">
-          @if (view()) {
-            <strong>Area {{ (view()?.area ?? 0) + 1 }}: {{ area().name }}</strong>
-            <span>{{ area().description }}</span>
-          } @else {
-            <strong>The Alchemist's Laboratory</strong>
-            <span>Three areas. Three bosses. Countless potions.</span>
+
+        <div class="stage" #stage>
+          <canvas
+            #canvas
+            class="board-canvas"
+            tabindex="0"
+            aria-label="Potion board. Drag or click two neighbouring potions to swap them. With the keyboard, use the arrow keys to move, Enter to pick up a potion, then an arrow to swap it."
+          ></canvas>
+
+          @if (banner()) {
+            <div class="banner" aria-live="polite">{{ banner() }}</div>
           }
         </div>
-      }
-
-      <!-- Board and the screens shown over it -->
-      <div class="stage" #stage [class.screen]="phase() !== 'battle' && phase() !== 'reward'">
-        <canvas
-          #canvas
-          class="board-canvas"
-          tabindex="0"
-          aria-label="Potion board. Drag or click two neighbouring potions to swap them. With the keyboard, use the arrow keys to move, Enter to pick up a potion, then an arrow to swap it."
-        ></canvas>
-
-        @if (banner()) {
-          <div class="banner" aria-live="polite">{{ banner() }}</div>
-        }
 
         @if (webglError()) {
           <div class="overlay">
@@ -103,10 +134,19 @@
               <div class="overlay">
                 <div class="panel">
                   <h2>Potion Crawl</h2>
-                  <p>Swap neighbouring potions to line up three or more. Match 4 for a <strong>volatile</strong> potion that blasts its row and column; match 5 for an <strong>elixir</strong> that clears a whole colour.</p>
-                  <p>Pick a path on each area's map through fights, shops and strange encounters, then face its boss.</p>
+                  <p>
+                    Swap neighbouring potions to line up three or more. Match 4 for a
+                    <strong>volatile</strong> potion that blasts its row and column; match 5 for an
+                    <strong>elixir</strong> that clears a whole colour.
+                  </p>
+                  <p>
+                    Pick a path on each area's map through fights, shops and strange encounters,
+                    then face its boss.
+                  </p>
                   @if (best().rooms) {
-                    <p class="muted">Most rooms reached: {{ best().rooms }} · Runs won: {{ best().wins }}</p>
+                    <p class="muted">
+                      Most rooms reached: {{ best().rooms }} · Runs won: {{ best().wins }}
+                    </p>
                   }
                   <button type="button" class="primary" (click)="start()">Start a run</button>
                 </div>
@@ -182,8 +222,12 @@
               <div class="overlay">
                 <div class="panel">
                   <h2>Your run ends</h2>
-                  <p>You fell in {{ area().name }} after reaching {{ view()?.roomsReached }} rooms.</p>
-                  <p class="muted">Most rooms reached: {{ best().rooms }} · Runs won: {{ best().wins }}</p>
+                  <p>
+                    You fell in {{ area().name }} after reaching {{ view()?.roomsReached }} rooms.
+                  </p>
+                  <p class="muted">
+                    Most rooms reached: {{ best().rooms }} · Runs won: {{ best().wins }}
+                  </p>
                   <button type="button" class="primary" (click)="start()">Try again</button>
                 </div>
               </div>
@@ -193,7 +237,9 @@
                 <div class="panel">
                   <div class="scene-icon" aria-hidden="true">🏆</div>
                   <h2>The great work is complete!</h2>
-                  <p>{{ character()?.name }} conquered all three areas in {{ view()?.turns }} turns.</p>
+                  <p>
+                    {{ character()?.name }} conquered all three areas in {{ view()?.turns }} turns.
+                  </p>
                   <p class="muted">Runs won: {{ best().wins }}</p>
                   <button type="button" class="primary" (click)="start()">Play again</button>
                 </div>
@@ -204,85 +250,67 @@
       </div>
 
       <!-- Player -->
-      @if (view(); as run) {
-        <div class="player">
-          <div class="player-row">
-            <span class="who" [title]="character()?.title ?? ''">{{ character()?.icon }} {{ character()?.name }}</span>
-            <span class="bar hp player-hp" [attr.aria-label]="run.hp + ' of ' + run.maxHp + ' HP'">
-              <span class="fill" [style.width.%]="percent(run.hp, run.maxHp)"></span>
-              <span class="bar-text">❤ {{ run.hp }} / {{ run.maxHp }}</span>
-            </span>
-            <span class="shield" [class.empty]="!run.shield" title="Shield blocks enemy damage">🛡 {{ run.shield }}</span>
-            <span class="gold" title="Gold">🪙 {{ run.gold }}</span>
-            @for (f of floatersFor(0); track f.id) {
-              <span [class]="'floater ' + f.tone">{{ f.text }}</span>
-            }
-          </div>
-          <div class="player-row">
-            <span class="bar mana" [attr.aria-label]="run.mana + ' of ' + run.maxMana + ' charge'">
-              <span class="fill" [style.width.%]="percent(run.mana, run.maxMana)"></span>
-              <span class="bar-text">✦ {{ run.mana }} / {{ run.maxMana }}</span>
-            </span>
-            <button
-              type="button"
-              class="ability"
-              [disabled]="!canUseAbility()"
-              [title]="character()?.ability?.description ?? ''"
-              (click)="ability()"
-            >
-              {{ character()?.ability?.name }} ({{ abilityPower() }})
-            </button>
-          </div>
-          @if (relics().length) {
+      <div class="player-slot">
+        @if (view(); as run) {
+          <div class="player">
+            <div class="player-row">
+              <span class="who" [title]="character()?.title ?? ''"
+                >{{ character()?.icon }} {{ character()?.name }}</span
+              >
+              <span
+                class="bar hp player-hp"
+                [attr.aria-label]="run.hp + ' of ' + run.maxHp + ' HP'"
+              >
+                <span class="fill" [style.width.%]="percent(run.hp, run.maxHp)"></span>
+                <span class="bar-text">❤ {{ run.hp }} / {{ run.maxHp }}</span>
+              </span>
+              <span class="shield" [class.empty]="!run.shield" title="Shield blocks enemy damage"
+                >🛡 {{ run.shield }}</span
+              >
+              <span class="gold" title="Gold">🪙 {{ run.gold }}</span>
+              @for (f of floatersFor(0); track f.id) {
+                <span [class]="'floater ' + f.tone">{{ f.text }}</span>
+              }
+            </div>
+            <div class="player-row">
+              <span
+                class="bar mana"
+                [attr.aria-label]="run.mana + ' of ' + run.maxMana + ' charge'"
+              >
+                <span class="fill" [style.width.%]="percent(run.mana, run.maxMana)"></span>
+                <span class="bar-text">✦ {{ run.mana }} / {{ run.maxMana }}</span>
+              </span>
+              <button
+                type="button"
+                class="ability"
+                [disabled]="!canUseAbility()"
+                [title]="character()?.ability?.description ?? ''"
+                (click)="ability()"
+              >
+                {{ character()?.ability?.name }} ({{ abilityPower() }})
+              </button>
+            </div>
             <ul class="relics" aria-label="Relics">
               @for (relic of relics(); track relic.id) {
                 <li [title]="relic.name + ': ' + relic.description">
                   <span aria-hidden="true">{{ relic.icon }}</span>
                   <span class="sr-only">{{ relic.name }}: {{ relic.description }}</span>
                 </li>
+              } @empty {
+                <li class="none">No relics yet</li>
               }
             </ul>
-          }
-        </div>
-      }
+          </div>
+        }
+      </div>
     </section>
 
-    <aside class="guide">
-      <h2>Potions</h2>
-      <ul class="legend">
-        @for (potion of potions; track potion.kind) {
-          <li>
-            <span class="swatch" [style.background]="potion.color" aria-hidden="true"></span>
-            <span>
-              <strong>{{ potion.icon }} {{ potion.name }}</strong>
-              <span class="shape">{{ potion.shape }}</span><br />
-              {{ potion.effect }}
-            </span>
-          </li>
-        }
-      </ul>
-      @if (damage(); as each) {
-        <p class="note">
-          As {{ character()?.name }}: Fire {{ each.fire }}, Frost {{ each.frost }}, Arcane {{ each.arcane }} damage per potion.
-        </p>
-      }
-      <h2>How it works</h2>
-      <ul class="rules">
-        <li>Each swap that makes a match is one turn. Cascades multiply their potions' effects.</li>
-        <li>Enemies count down each turn and attack at 0. Click an enemy to target it.</li>
-        <li>Enemies take 50% more from elements they're weak to, and half from ones they resist.</li>
-        <li>Some enemies turn potions into <strong>sludge</strong>. Match next to it to clear it.</li>
-        <li>Fill your gauge with Arcane potions to use your special ability.</li>
-      </ul>
-      @if (messages().length) {
-        <h2>Log</h2>
-        <ol class="log" aria-live="polite">
-          @for (message of messages(); track $index) {
-            <li>{{ message }}</li>
-          }
-        </ol>
-      }
-    </aside>
+    <app-crawl-guide
+      class="guide"
+      [character]="character()"
+      [damage]="damage()"
+      [messages]="messages()"
+    />
   </div>
 
   <div class="back-button">

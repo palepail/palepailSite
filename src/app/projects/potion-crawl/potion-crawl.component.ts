@@ -5,11 +5,13 @@ import {
   ElementRef,
   OnDestroy,
   computed,
+  effect,
   signal,
   viewChild,
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { Board, Cell, POTION_KINDS } from './game/board';
+import { GameAudio, Track } from './game/audio';
+import { Board, Cell } from './game/board';
 import { BoardRenderer } from './game/board-renderer';
 import { AREAS, CHARACTERS, Element, GameEvent, POTIONS, RELICS } from './game/content';
 import { MapNode } from './game/map';
@@ -48,6 +50,7 @@ import {
 import { Rng, createRng } from './game/rng';
 import { CharacterSelectComponent } from './screens/character-select.component';
 import { EventComponent } from './screens/event.component';
+import { GuideComponent } from './screens/guide.component';
 import { MapViewComponent } from './screens/map-view.component';
 import { RestComponent } from './screens/rest.component';
 import { RewardComponent } from './screens/reward.component';
@@ -78,6 +81,7 @@ const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
     EventComponent,
     RestComponent,
     RewardComponent,
+    GuideComponent,
   ],
   templateUrl: './potion-crawl.component.html',
   changeDetection: ChangeDetectionStrategy.Eager,
@@ -87,7 +91,9 @@ export class PotionCrawlComponent implements AfterViewInit, OnDestroy {
   private readonly canvas = viewChild.required<ElementRef<HTMLCanvasElement>>('canvas');
   private readonly stage = viewChild.required<ElementRef<HTMLElement>>('stage');
 
-  readonly potions = POTION_KINDS.map((kind) => POTIONS[kind]);
+  private readonly audio = new GameAudio();
+  readonly sound = signal(this.audio.sound);
+  readonly music = signal(this.audio.music);
   readonly phase = signal<Phase>('title');
   /** A copy of the run for the template; the live one is changed in place by the game rules. */
   readonly view = signal<RunState | null>(null);
@@ -121,6 +127,19 @@ export class PotionCrawlComponent implements AfterViewInit, OnDestroy {
     return view ? abilityPower(view) : 0;
   });
   /** Damage per potion for the current character, for the potion guide. */
+  /** The one-line header: where you are. */
+  readonly location = computed(() => {
+    const view = this.view();
+    if (!view || this.phase() === 'title' || this.phase() === 'select') return "The Alchemist's Laboratory";
+    const node = view.map.nodes.find((n) => n.id === view.position);
+    const where = node?.type === 'boss' ? 'Boss' : node ? `Room ${node.row + 1} of ${view.map.rows - 1}` : 'Entrance';
+    return `Area ${view.area + 1}: ${AREAS[view.area].name} · ${where}`;
+  });
+  readonly locationDetail = computed(() => {
+    const view = this.view();
+    return view ? AREAS[view.area].description : 'Three areas. Three bosses. Countless potions.';
+  });
+
   readonly damage = computed(() => {
     const view = this.view();
     return view ? potionDamage(view) : null;
@@ -133,6 +152,25 @@ export class PotionCrawlComponent implements AfterViewInit, OnDestroy {
   private rng: Rng = createRng(Date.now());
   private nextFloater = 1;
   private destroyed = false;
+
+  constructor() {
+    // Music follows the screen: calm on the map, driving in battle, its own tune for bosses and shops.
+    effect(() => {
+      const phase = this.phase();
+      const area = this.view()?.area ?? 0;
+      const track: Track =
+        phase === 'title' || phase === 'select' || phase === 'victory'
+          ? 'title'
+          : phase === 'shop'
+            ? 'shop'
+            : phase === 'battle'
+              ? this.fightKind === 'boss' ? 'boss' : 'battle'
+              : phase === 'over'
+                ? 'none'
+                : 'map';
+      this.audio.playMusic(track, area);
+    });
+  }
 
   ngAfterViewInit(): void {
     try {
@@ -147,15 +185,37 @@ export class PotionCrawlComponent implements AfterViewInit, OnDestroy {
   ngOnDestroy(): void {
     this.destroyed = true;
     this.renderer?.dispose();
+    this.audio.dispose();
   }
 
   // --- Run flow --------------------------------------------------------------------------------
 
+  /** Browsers only allow sound after the player interacts with the page. */
+  unlockAudio(): void {
+    this.audio.unlock();
+  }
+
+  toggleSound(): void {
+    this.audio.unlock();
+    this.audio.setSound(!this.sound());
+    this.sound.set(this.audio.sound);
+    this.audio.click();
+  }
+
+  toggleMusic(): void {
+    this.audio.unlock();
+    this.audio.setMusic(!this.music());
+    this.music.set(this.audio.music);
+  }
+
   start(): void {
+    this.audio.unlock();
+    this.audio.click();
     this.phase.set('select');
   }
 
   pick(element: Element): void {
+    this.audio.click();
     this.rng = createRng(Date.now());
     this.run = newRun(element, this.rng);
     this.messages.set([]);
@@ -169,6 +229,7 @@ export class PotionCrawlComponent implements AfterViewInit, OnDestroy {
     const run = this.run;
     if (!run || this.phase() !== 'map') return;
     enter(run, node);
+    this.audio.footstep();
     switch (node.type) {
       case 'fight':
       case 'elite':
@@ -196,6 +257,7 @@ export class PotionCrawlComponent implements AfterViewInit, OnDestroy {
     const event = this.event();
     if (!run || !event) return;
     const outcome = resolveEvent(run, event.id, choice, this.rng);
+    this.audio.click();
     this.eventOutcome.set(outcome);
     this.say(outcome.text);
     this.refresh();
@@ -209,6 +271,7 @@ export class PotionCrawlComponent implements AfterViewInit, OnDestroy {
 
   buyItem(item: ShopItem): void {
     if (!this.run || !buy(this.run, item)) return;
+    this.audio.coin();
     this.say(`You buy the ${describeReward(item.reward).name}.`);
     this.shopItems.update((items) => [...items]);
     this.refresh();
@@ -220,6 +283,7 @@ export class PotionCrawlComponent implements AfterViewInit, OnDestroy {
 
   rest(choice: RestChoice): void {
     if (!this.run) return;
+    this.audio.match('heal');
     this.say(rest(this.run, choice));
     this.showMap();
   }
@@ -228,6 +292,8 @@ export class PotionCrawlComponent implements AfterViewInit, OnDestroy {
     const run = this.run;
     if (!run || this.phase() !== 'reward') return;
     if (reward) {
+      if (reward.type === 'gold') this.audio.coin();
+      else this.audio.click();
       claim(run, reward);
       this.say(`You take the ${describeReward(reward).name}.`);
     }
@@ -236,10 +302,12 @@ export class PotionCrawlComponent implements AfterViewInit, OnDestroy {
     } else if (isLastArea(run)) {
       this.saveBest(run, true);
       this.say('The Alembic Drake falls. The great work is yours!');
+      this.audio.fanfare();
       this.phase.set('victory');
       this.refresh();
     } else {
       nextArea(run, this.rng);
+      this.audio.fanfare();
       this.say(`You descend into ${AREAS[run.area].name}, and recover some HP on the way.`);
       this.showMap();
     }
@@ -263,6 +331,7 @@ export class PotionCrawlComponent implements AfterViewInit, OnDestroy {
     if (!run || !this.canUseAbility()) return;
     const name = CHARACTERS[run.character].ability.name;
     const result = useAbility(run);
+    this.audio.ability(run.character);
     this.renderer?.shake(0.15);
     this.showHits(result.hits);
     for (const { uid, amount } of result.poisoned) this.float(uid, `☠ +${amount}`, 'poison');
@@ -322,6 +391,8 @@ export class PotionCrawlComponent implements AfterViewInit, OnDestroy {
     this.renderer.setInteractive(false);
     const result = board.trySwap(a, b);
     await this.renderer.playSwap(a, b, idA, idB, result.valid);
+    if (result.valid) this.audio.swap();
+    else this.audio.invalid();
     if (!result.valid) {
       this.finishTurn();
       return;
@@ -332,6 +403,7 @@ export class PotionCrawlComponent implements AfterViewInit, OnDestroy {
       if (made.includes('elixir')) this.banner.set('✨ Elixir! ✨');
       else if (made.includes('volatile')) this.banner.set('Volatile potion!');
       else if (step.combo > 1) this.banner.set(`Cascade ×${step.combo}!`);
+      this.audio.step(step);
       await this.renderer.playStep(step);
       if (this.destroyed) return;
     }
@@ -361,6 +433,9 @@ export class PotionCrawlComponent implements AfterViewInit, OnDestroy {
   }
 
   private showHits(hits: Hit[]): void {
+    const strongest = hits.find((h) => h.affinity === 'weak') ?? hits[0];
+    if (strongest) this.audio.hit(strongest.affinity);
+    if (hits.some((h) => h.killed)) this.audio.defeatEnemy();
     for (const hit of hits) {
       const suffix = hit.affinity === 'weak' ? ' Weak!' : hit.affinity === 'resist' ? ' Resisted' : '';
       this.float(hit.uid, `-${hit.damage}${suffix}`, hit.affinity ?? 'damage');
@@ -373,10 +448,13 @@ export class PotionCrawlComponent implements AfterViewInit, OnDestroy {
       if (this.destroyed) return;
       const enemy = run.enemies.find((e) => 'uid' in event && e.uid === event.uid);
       if (event.type === 'poison') {
+        this.audio.poisonTick();
         this.float(event.uid, `☠ -${event.damage}`, 'poison');
         if (event.killed) this.say(`${enemy?.name} succumbs to poison.`);
       } else if (event.type === 'attack') {
         this.attacking.set(event.uid);
+        if (event.damage > 0) this.audio.hurt();
+        if (event.blocked) this.audio.block();
         this.renderer?.shake(event.damage > 0 ? 0.18 : 0.06);
         if (event.damage > 0) {
           this.hurt.set(true);
@@ -394,6 +472,7 @@ export class PotionCrawlComponent implements AfterViewInit, OnDestroy {
         this.hurt.set(false);
         if (event.sludge > 0 && !lost(run)) {
           board.addSludge(event.sludge);
+          this.audio.match('sludge');
           this.say(`${enemy?.name} spits sludge onto your potions!`);
           await this.renderer?.sync(board);
         }
@@ -430,6 +509,7 @@ export class PotionCrawlComponent implements AfterViewInit, OnDestroy {
     this.rewardGold.set(gold);
     this.rewards.set(choices);
     this.say(`Victory! You find ${gold} gold.`);
+    this.audio.victory();
     this.phase.set('reward');
     this.refresh();
   }
@@ -440,6 +520,7 @@ export class PotionCrawlComponent implements AfterViewInit, OnDestroy {
     this.busy.set(false);
     this.saveBest(this.run, false);
     this.say(`You fall in ${AREAS[this.run.area].name}.`);
+    this.audio.defeat();
     this.phase.set('over');
     this.refresh();
   }
