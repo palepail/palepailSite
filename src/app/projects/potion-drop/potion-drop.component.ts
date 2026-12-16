@@ -163,7 +163,8 @@ export class PotionDropComponent implements OnInit, OnDestroy {
   constructor(private cdr: ChangeDetectorRef, private leaderboardService: LeaderboardService) {}
 
   ngOnInit() {
-    this.initializeGame();
+    // No 2D canvas (canvas disabled, or a test environment): nothing to run.
+    if (!this.initializeGame()) return;
     this.startGameLoop();
   }
 
@@ -174,11 +175,11 @@ export class PotionDropComponent implements OnInit, OnDestroy {
     this.world?.dispose();
   }
 
-  private initializeGame() {
-    this.setupCanvas();
+  private initializeGame(): boolean {
+    return this.setupCanvas();
   }
 
-  private setupCanvas() {
+  private setupCanvas(): boolean {
     const canvas = this.canvas.nativeElement;
     const isMobile = window.innerWidth <= 768;
     const scale = isMobile ? Math.min(window.innerWidth - 32, this.CANVAS_SIZE) / this.CANVAS_SIZE : 1;
@@ -191,7 +192,9 @@ export class PotionDropComponent implements OnInit, OnDestroy {
     canvas.height = Math.round(height * dpr);
     canvas.style.width = `${width}px`;
     canvas.style.height = `${height}px`;
-    this.ctx = canvas.getContext('2d')!;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return false;
+    this.ctx = ctx;
     this.ctx.setTransform(scale * dpr, 0, 0, scale * dpr, 0, 0);
 
     const left = (this.CANVAS_SIZE - this.CONTAINER_WIDTH) / 2;
@@ -255,6 +258,7 @@ export class PotionDropComponent implements OnInit, OnDestroy {
       if (aiming && this.currentState === GameState.PLAYING) this.handleGameClick(event);
       aiming = false;
     });
+    return true;
   }
 
   private startGameLoop() {
