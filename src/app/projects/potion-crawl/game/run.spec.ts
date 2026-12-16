@@ -172,12 +172,20 @@ describe('run', () => {
     expect(dropWeights(runWith([], 'heal')).heal).toBe(1.2);
   });
 
-  it('the Apothecary heals more, and overheal becomes shield', () => {
+  it('the Apothecary heals more, and half of any overheal becomes shield', () => {
     const state = runWith([enemy(1, 50)], 'heal', { hp: 45 });
     const result = playerTurn(state, [step(1, { heal: 3 })]);
-    // 3 potions x 4 = 12 healing: 5 to full HP, 7 into shield.
+    // 3 potions x 4 = 12 healing: 5 to full HP, 7 over, half of it (3) into shield.
     expect(result.healed).toBe(5);
-    expect(state.shield).toBe(7);
+    expect(state.shield).toBe(3);
+  });
+
+  it('overheal can’t push shield past half max HP', () => {
+    const state = runWith([enemy(1, 50)], 'heal', { hp: 50, shield: 22 });
+    playerTurn(state, [step(1, { heal: 5 })]);
+    expect(state.shield).toBe(25);
+    playerTurn(state, [step(1, { heal: 5 })]);
+    expect(state.shield).toBe(25);
   });
 
   it('Lifebloom heals and hits every enemy for half', () => {

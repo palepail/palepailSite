@@ -339,9 +339,13 @@ export function playerTurn(state: RunState, steps: Step[]): TurnResult {
   result.healed = Math.min(heal, state.maxHp - state.hp);
   state.hp += result.healed;
   const wardEach = 2 + (has(state, 'bulwark') ? 1 : 0) + (state.character === 'ward' ? 1 : 0);
-  // The Apothecary's healing past full HP becomes shield.
-  const overheal = state.character === 'heal' ? heal - result.healed : 0;
-  result.shielded = Math.round(weighted.ward * wardEach) + overheal;
+  const fromWard = Math.round(weighted.ward * wardEach);
+  // Half the Apothecary's healing past full HP becomes shield, but only up to half her max HP.
+  const overheal =
+    state.character === 'heal'
+      ? Math.max(0, Math.min(Math.floor((heal - result.healed) / 2), Math.floor(state.maxHp / 2) - state.shield - fromWard))
+      : 0;
+  result.shielded = fromWard + overheal;
   state.shield += result.shielded;
   const charge = (state.character === 'arcane' ? 2 : 1) * (has(state, 'manaPrism') ? 1.5 : 1);
   result.mana = Math.min(Math.round(weighted.arcane * charge), state.maxMana - state.mana);

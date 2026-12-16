@@ -84,7 +84,7 @@ export const CHARACTERS: Record<PotionKind, Character> = {
     title: 'Apothecary',
     icon: '🧝‍♀️',
     hp: 50,
-    perks: ['Healing potions heal 4 instead of 2.', 'Healing past full HP becomes shield.'],
+    perks: ['Healing potions heal 4 instead of 2.', 'Half of any healing past full HP becomes shield, up to half your max HP.'],
     ability: { name: 'Lifebloom', description: 'Heals you a lot, and hits every enemy for half as much.' },
   },
   ward: {
