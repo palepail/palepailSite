@@ -210,26 +210,35 @@ export interface Relic {
 }
 
 export const RELICS: Record<RelicId, Relic> = {
-  emberCore: { id: 'emberCore', name: 'Ember Core', icon: '🔥', description: 'Fire potions deal +1 damage.' },
+  emberCore: { id: 'emberCore', name: 'Ember Core', icon: '🔥', description: 'Fire potions deal +1 damage. Stacks.' },
   frostCrown: { id: 'frostCrown', name: 'Frost Crown', icon: '❄️', description: 'Each freeze delays attacks 1 more turn.' },
-  viperFang: { id: 'viperFang', name: 'Viper Fang', icon: '🐍', description: 'Venom potions poison +1.' },
-  runeStone: { id: 'runeStone', name: 'Rune Stone', icon: '🪨', description: 'Arcane potions deal +1 damage.' },
+  viperFang: { id: 'viperFang', name: 'Viper Fang', icon: '🐍', description: 'Venom potions poison +1. Stacks.' },
+  runeStone: { id: 'runeStone', name: 'Rune Stone', icon: '🪨', description: 'Arcane potions deal +1 damage. Stacks.' },
   bulwark: { id: 'bulwark', name: 'Bulwark', icon: '🛡️', description: 'Ward potions give +1 shield.' },
   manaPrism: { id: 'manaPrism', name: 'Mana Prism', icon: '🔮', description: 'Arcane potions charge your ability 50% faster.' },
   cascadeCharm: { id: 'cascadeCharm', name: 'Cascade Charm', icon: '🌊', description: 'Each cascade multiplies effects by +50% instead of +25%.' },
   volatileGlove: { id: 'volatileGlove', name: 'Volatile Glove', icon: '🧤', description: 'Specials going off deal 4 damage to every enemy.' },
   vampiricVial: { id: 'vampiricVial', name: 'Vampiric Vial', icon: '🩸', description: 'Heal 1 for every 5 damage you deal.' },
   thickGlass: { id: 'thickGlass', name: 'Thick Glass', icon: '🧱', description: 'Enemy attacks deal 2 less damage.' },
-  secondWind: { id: 'secondWind', name: 'Second Wind', icon: '🪽', description: 'Once per run, survive a killing blow with half your HP.' },
+  secondWind: { id: 'secondWind', name: 'Second Wind', icon: '🪽', description: 'Survive one killing blow with half your HP. Used up when it saves you.' },
   philosophersStone: { id: 'philosophersStone', name: "Philosopher's Stone", icon: '💎', description: 'Your special ability is 50% stronger.' },
   deepFlask: { id: 'deepFlask', name: 'Deep Flask', icon: '🧪', description: 'Healing potions heal +1.' },
   luckyCoin: { id: 'luckyCoin', name: 'Lucky Coin', icon: '🪙', description: 'Gain 50% more gold.' },
   prism: { id: 'prism', name: 'Split Prism', icon: '🌈', description: 'Hitting a weakness deals double damage instead of +50%.' },
-  fireLens: { id: 'fireLens', name: 'Ember Lens', icon: '🏮', description: 'Fire potions drop 50% more often.' },
-  frostLens: { id: 'frostLens', name: 'Frost Lens', icon: '🧊', description: 'Frost potions drop 50% more often.' },
-  venomLens: { id: 'venomLens', name: 'Venom Lens', icon: '🌿', description: 'Venom potions drop 50% more often.' },
-  arcaneLens: { id: 'arcaneLens', name: 'Arcane Lens', icon: '✨', description: 'Arcane potions drop 50% more often.' },
+  fireLens: { id: 'fireLens', name: 'Ember Lens', icon: '🏮', description: 'Fire potions drop 25% more often.' },
+  frostLens: { id: 'frostLens', name: 'Frost Lens', icon: '🧊', description: 'Frost potions drop 25% more often.' },
+  venomLens: { id: 'venomLens', name: 'Venom Lens', icon: '🌿', description: 'Venom potions drop 25% more often.' },
+  arcaneLens: { id: 'arcaneLens', name: 'Arcane Lens', icon: '✨', description: 'Arcane potions drop 25% more often.' },
 };
+
+/** Relics you can own more than one of; each copy adds its bonus again. */
+export const STACKABLE_RELICS: readonly RelicId[] = ['emberCore', 'runeStone', 'viperFang'];
+
+/**
+ * One-use items held in the relic bar. They never show up as rewards or random relics: the shop
+ * sells them on their own, and they're used up when they go off.
+ */
+export const CONSUMABLE_RELICS: readonly RelicId[] = ['secondWind'];
 
 // --- Shops -------------------------------------------------------------------------------------
 
@@ -237,6 +246,7 @@ export const SHOP_PRICES = {
   relic: [90, 115, 140],
   heal: 35,
   vitality: 60,
+  secondWind: 75,
 };
 
 // --- Events ------------------------------------------------------------------------------------

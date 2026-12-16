@@ -12,6 +12,7 @@ import {
   newRun,
   nextArea,
   playerTurn,
+  potionDamage,
   resolveEvent,
   shopStock,
   startFight,
@@ -177,7 +178,7 @@ describe('run', () => {
     const state = runWith([], 'fire');
     expect(dropWeights(state)).toEqual({ fire: 1.2, frost: 1, venom: 1, heal: 1, ward: 1, arcane: 1 });
     state.relics.push('fireLens', 'venomLens');
-    expect(dropWeights(state)).toEqual({ fire: 1.7, frost: 1, venom: 1.5, heal: 1, ward: 1, arcane: 1 });
+    expect(dropWeights(state)).toEqual({ fire: 1.45, frost: 1, venom: 1.25, heal: 1, ward: 1, arcane: 1 });
     expect(dropWeights(runWith([], 'heal')).heal).toBe(1.2);
   });
 
@@ -217,10 +218,68 @@ describe('run', () => {
     expect(state.shield).toBe(5);
   });
 
-  it('Second Wind saves you once', () => {
+  it('Second Wind saves you once, then is used up', () => {
     const state = runWith([enemy(1, 50, { countdown: 1 })], 'venom', { hp: 3, relics: ['secondWind'] });
     expect(enemyTurn(state).some((e) => e.type === 'secondWind')).toBe(true);
     expect(state.hp).toBe(25);
+    expect(state.relics).not.toContain('secondWind');
+  });
+
+  it('+1 damage relics stack', () => {
+    const state = runWith([], 'venom', { relics: ['emberCore', 'emberCore', 'runeStone'] });
+    expect(potionDamage(state)).toEqual({ fire: 5, frost: 1, arcane: 3 });
+    claim(state, { type: 'relic', relic: 'emberCore' });
+    expect(potionDamage(state).fire).toBe(6);
+    // Non-stacking relics are still one each.
+    claim(state, { type: 'relic', relic: 'prism' });
+    claim(state, { type: 'relic', relic: 'prism' });
+    expect(state.relics.filter((r) => r === 'prism')).toHaveLength(1);
+  });
+
+  it('fight rewards never offer healing or Second Wind, and include the new boons', () => {
+    const seen = new Set<string>();
+    for (let seed = 1; seed <= 200; seed++) {
+      const state = runWith([enemy(1, 0)]);
+      for (const kind of ['fight', 'elite', 'boss'] as const) {
+        const { choices } = finishFight(state, kind, createRng(seed));
+        expect(choices).toHaveLength(3);
+        for (const c of choices) {
+          seen.add(c.type);
+          expect(c.type).not.toBe('heal');
+          if (c.type === 'relic') expect(c.relic).not.toBe('secondWind');
+        }
+      }
+    }
+    for (const type of ['relic', 'vitality', 'gold', 'charge', 'barrier', 'focus']) expect(seen).toContain(type);
+  });
+
+  it('new rewards charge, shield and focus your next fights', () => {
+    const rng = createRng(4);
+    const state = newRun('venom', rng);
+    state.position = reachable(state.map, null)[0].id;
+    claim(state, { type: 'charge' });
+    claim(state, { type: 'barrier', amount: 8 });
+    claim(state, { type: 'focus', amount: 1 });
+    expect(state.maxMana).toBe(11);
+    startFight(state, 'fight', rng);
+    expect(state.mana).toBe(11);
+    expect(state.shield).toBe(8);
+    // Both are one fight only.
+    startFight(state, 'fight', rng);
+    expect(state.mana).toBe(0);
+    expect(state.shield).toBe(0);
+    for (let i = 0; i < 10; i++) claim(state, { type: 'focus', amount: 1 });
+    expect(state.maxMana).toBe(8);
+  });
+
+  it('the shop sells Second Wind on its own while you have none', () => {
+    const state = runWith([], 'venom', { gold: 200 });
+    const stock = shopStock(state, createRng(3));
+    const wind = stock.find((item) => item.id === 'secondWind')!;
+    expect(stock.filter((i) => i.reward.type === 'relic' && i.reward.relic === 'secondWind')).toHaveLength(1);
+    expect(buy(state, wind)).toBe(true);
+    expect(state.relics).toContain('secondWind');
+    expect(shopStock(state, createRng(3)).some((item) => item.id === 'secondWind')).toBe(false);
   });
 
   it('fights scale up by area, and the Cryomancer starts with shield', () => {

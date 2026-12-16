@@ -9,6 +9,8 @@ import {
   RESIST,
   RelicId,
   SHOP_PRICES,
+  STACKABLE_RELICS,
+  CONSUMABLE_RELICS,
   WEAK,
 } from './content';
 import { AreaMap, MapNode, generateMap } from './map';
@@ -55,11 +57,12 @@ export interface RunState {
   turns: number;
   /** Rooms entered this run, across all areas. */
   roomsReached: number;
-  secondWindUsed: boolean;
   /** Frost potions matched toward the next freeze (see `frostThreshold`). */
   frostCharge: number;
-  /** From the Fountain of Clarity: start the next fight fully charged. */
+  /** From the Fountain of Clarity or a Charged Crystal: start the next fight fully charged. */
   chargedNextFight: boolean;
+  /** From a Barrier Flask: extra shield at the start of the next fight. */
+  shieldNextFight: number;
 }
 
 export type FightKind = 'fight' | 'elite' | 'boss';
@@ -106,7 +109,16 @@ export type Reward =
   | { type: 'relic'; relic: RelicId }
   | { type: 'heal'; amount: number }
   | { type: 'vitality'; amount: number }
-  | { type: 'gold'; amount: number };
+  | { type: 'gold'; amount: number }
+  /** Start the next fight with your ability ready. */
+  | { type: 'charge' }
+  /** Start the next fight with extra shield. */
+  | { type: 'barrier'; amount: number }
+  /** Your ability needs this much less charge (for the rest of the run). */
+  | { type: 'focus'; amount: number };
+
+/** The ability can't get cheaper than this much charge. */
+export const MIN_MAX_MANA = 8;
 
 export interface ShopItem {
   id: string;
@@ -146,14 +158,16 @@ export function newRun(character: PotionKind, rng: Rng): RunState {
     targetUid: 0,
     turns: 0,
     roomsReached: 0,
-    secondWindUsed: false,
     chargedNextFight: false,
+    shieldNextFight: 0,
     frostCharge: 0,
   };
 }
 
 export const alive = (state: RunState) => state.enemies.filter((e) => e.hp > 0);
 export const has = (state: RunState, relic: RelicId) => state.relics.includes(relic);
+/** Copies owned of a relic (stackable relics can be owned more than once). */
+export const count = (state: RunState, relic: RelicId) => state.relics.filter((r) => r === relic).length;
 export const won = (state: RunState) => state.enemies.length > 0 && alive(state).length === 0;
 export const lost = (state: RunState) => state.hp <= 0;
 export const isLastArea = (state: RunState) => state.area === AREAS.length - 1;
@@ -214,10 +228,11 @@ export function startFight(state: RunState, kind: FightKind, rng: Rng): void {
     };
   });
   state.targetUid = state.enemies[0].uid;
-  state.shield = state.character === 'ward' ? 10 : state.character === 'frost' ? 8 : 0;
+  state.shield = (state.character === 'ward' ? 10 : state.character === 'frost' ? 8 : 0) + state.shieldNextFight;
   state.mana = state.chargedNextFight ? state.maxMana : 0;
   state.frostCharge = 0;
   state.chargedNextFight = false;
+  state.shieldNextFight = 0;
 }
 
 /** How hard an element hits an enemy: more against a weakness, less against a resistance. */
@@ -230,7 +245,7 @@ export function affinity(state: RunState, enemy: Enemy, element: Element): { mul
 /** Each character's own element drops this much more often. */
 export const SIGNATURE_DROP_BONUS = 0.2;
 /** A lens relic makes its element drop this much more often. */
-export const LENS_DROP_BONUS = 0.5;
+export const LENS_DROP_BONUS = 0.25;
 
 const LENSES: Record<Element, RelicId> = {
   fire: 'fireLens',
@@ -258,9 +273,9 @@ export function frostThreshold(state: RunState): number {
 /** Damage per potion for each damaging element, for this character and relics. */
 export function potionDamage(state: RunState): Record<'fire' | 'frost' | 'arcane', number> {
   return {
-    fire: (state.character === 'fire' ? 5 : 3) + (has(state, 'emberCore') ? 1 : 0),
+    fire: (state.character === 'fire' ? 5 : 3) + count(state, 'emberCore'),
     frost: state.character === 'frost' ? 2 : 1,
-    arcane: (state.character === 'arcane' ? 3 : 2) + (has(state, 'runeStone') ? 1 : 0),
+    arcane: (state.character === 'arcane' ? 3 : 2) + count(state, 'runeStone'),
   };
 }
 
@@ -320,7 +335,7 @@ export function playerTurn(state: RunState, steps: Step[]): TurnResult {
 
   const stillTarget = target(state);
   if (stillTarget) {
-    const perPotion = (state.character === 'venom' ? 2 : 1) + (has(state, 'viperFang') ? 1 : 0);
+    const perPotion = (state.character === 'venom' ? 2 : 1) + count(state, 'viperFang');
     result.poisoned = Math.round(weighted.venom * perPotion * affinity(state, stillTarget, 'venom').multiplier);
     stillTarget.poison += result.poisoned;
     // Frost builds toward a freeze, like a small special: every few frost potions delay the
@@ -459,8 +474,9 @@ export function enemyTurn(state: RunState): EnemyEvent[] {
     const reflected = state.character === 'ward' ? Math.min(enemy.hp, Math.ceil(blocked / 2)) : 0;
     enemy.hp -= reflected;
     events.push({ type: 'attack', uid: enemy.uid, damage: damage - blocked, blocked, sludge: enemy.sludge, reflected });
-    if (state.hp <= 0 && has(state, 'secondWind') && !state.secondWindUsed) {
-      state.secondWindUsed = true;
+    if (state.hp <= 0 && has(state, 'secondWind')) {
+      // One use: it's spent once it saves you.
+      state.relics.splice(state.relics.indexOf('secondWind'), 1);
       state.hp = Math.ceil(state.maxHp / 2);
       events.push({ type: 'secondWind', hp: state.hp });
     }
@@ -484,9 +500,18 @@ export function gainGold(state: RunState, amount: number): number {
   return gained;
 }
 
+/** Relics that can still be found: ones you don't own, plus stackable ones. Never one-use items. */
 function unownedRelics(state: RunState, rng: Rng): RelicId[] {
-  return shuffled(rng, (Object.keys(RELICS) as RelicId[]).filter((id) => !has(state, id)));
+  return shuffled(
+    rng,
+    (Object.keys(RELICS) as RelicId[]).filter(
+      (id) => !CONSUMABLE_RELICS.includes(id) && (STACKABLE_RELICS.includes(id) || !has(state, id)),
+    ),
+  );
 }
+
+/** Chance a normal fight offers a relic among its three rewards. */
+export const FIGHT_RELIC_CHANCE = 0.3;
 
 /** Ends a won fight: gold, and three rewards to choose from. Elites and bosses offer relics. */
 export function finishFight(state: RunState, kind: FightKind, rng: Rng): { gold: number; choices: Reward[] } {
@@ -499,22 +524,30 @@ export function finishFight(state: RunState, kind: FightKind, rng: Rng): { gold:
     kind === 'fight'
       ? [
           // Relics mostly come from elites, bosses, shops and events.
-          ...relics.slice(0, rng() < 0.3 ? 1 : 0).map((relic): Reward => ({ type: 'relic', relic })),
-          ...([
-            { type: 'heal', amount: Math.round(state.maxHp * 0.2) },
-            { type: 'vitality', amount: 4 },
-            { type: 'gold', amount: 20 },
-          ] satisfies Reward[]),
+          ...relics.slice(0, rng() < FIGHT_RELIC_CHANCE ? 1 : 0).map((relic): Reward => ({ type: 'relic', relic })),
+          ...shuffled(rng, fightBoons(state)),
         ].slice(0, 3)
       : relics.slice(0, 3).map((relic): Reward => ({ type: 'relic', relic }));
-  if (choices.length === 0) choices.push({ type: 'heal', amount: Math.round(state.maxHp * 0.3) });
+  if (choices.length === 0) choices.push({ type: 'gold', amount: 40 + 10 * state.area });
   return { gold, choices };
+}
+
+/** The non-relic rewards a normal fight can offer (no healing: that comes from rests and shops). */
+function fightBoons(state: RunState): Reward[] {
+  const boons: Reward[] = [
+    { type: 'vitality', amount: 4 },
+    { type: 'gold', amount: 20 + 10 * state.area },
+    { type: 'barrier', amount: 8 + 4 * state.area },
+  ];
+  if (!state.chargedNextFight) boons.push({ type: 'charge' });
+  if (state.maxMana > MIN_MAX_MANA) boons.push({ type: 'focus', amount: 1 });
+  return boons;
 }
 
 export function claim(state: RunState, reward: Reward): void {
   switch (reward.type) {
     case 'relic':
-      if (!has(state, reward.relic)) state.relics.push(reward.relic);
+      if (STACKABLE_RELICS.includes(reward.relic) || !has(state, reward.relic)) state.relics.push(reward.relic);
       break;
     case 'heal':
       state.hp = Math.min(state.maxHp, state.hp + reward.amount);
@@ -525,6 +558,15 @@ export function claim(state: RunState, reward: Reward): void {
       break;
     case 'gold':
       gainGold(state, reward.amount);
+      break;
+    case 'charge':
+      state.chargedNextFight = true;
+      break;
+    case 'barrier':
+      state.shieldNextFight += reward.amount;
+      break;
+    case 'focus':
+      state.maxMana = Math.max(MIN_MAX_MANA, state.maxMana - reward.amount);
       break;
   }
 }
@@ -548,6 +590,9 @@ export function shopStock(state: RunState, rng: Rng): ShopItem[] {
   }));
   items.push({ id: 'heal', reward: { type: 'heal', amount: Math.round(state.maxHp * 0.4) }, price: SHOP_PRICES.heal, sold: false });
   items.push({ id: 'vitality', reward: { type: 'vitality', amount: 8 }, price: SHOP_PRICES.vitality, sold: false });
+  if (!has(state, 'secondWind')) {
+    items.push({ id: 'secondWind', reward: { type: 'relic', relic: 'secondWind' }, price: SHOP_PRICES.secondWind, sold: false });
+  }
   return items;
 }
 
@@ -655,5 +700,11 @@ export function describeReward(reward: Reward): { icon: string; name: string; te
       return { icon: '❤️', name: 'Vitality tonic', text: `+${reward.amount} max HP.` };
     case 'gold':
       return { icon: '🪙', name: 'Coin purse', text: `${reward.amount} gold.` };
+    case 'charge':
+      return { icon: '⚡', name: 'Charged Crystal', text: 'Start your next fight with your ability ready.' };
+    case 'barrier':
+      return { icon: '🫧', name: 'Barrier Flask', text: `Start your next fight with +${reward.amount} shield.` };
+    case 'focus':
+      return { icon: '🎯', name: 'Focus Rune', text: `Your ability needs ${reward.amount} less charge for the rest of the run.` };
   }
 }

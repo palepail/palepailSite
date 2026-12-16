@@ -306,14 +306,23 @@
                   <button
                     type="button"
                     class="relic"
+                    style="position: relative"
                     [class.active]="relicTip() === relic"
-                    [attr.aria-label]="relic.name + ': ' + relic.description"
+                    [attr.aria-label]="
+                      relic.name + ((relicCounts()[relic.id] ?? 1) > 1 ? ' ×' + relicCounts()[relic.id] : '') + ': ' + relic.description
+                    "
                     (pointerenter)="hoverRelic(relic, $event)"
                     (pointerleave)="leaveRelic($event)"
                     (click)="pressRelic(relic)"
                     (contextmenu)="$event.preventDefault(); pressRelic(relic, true)"
                   >
                     {{ relic.icon }}
+                    @if ((relicCounts()[relic.id] ?? 1) > 1) {
+                      <span
+                        style="position: absolute; right: -4px; bottom: -4px; font-size: 11px; font-weight: 700; line-height: 1; padding: 2px 4px; border-radius: 8px; background: #2a1d3f; color: #ffd76a"
+                        >×{{ relicCounts()[relic.id] }}</span
+                      >
+                    }
                   </button>
                 </li>
               } @empty {

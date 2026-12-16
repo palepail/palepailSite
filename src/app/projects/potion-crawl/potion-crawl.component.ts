@@ -121,7 +121,13 @@ export class PotionCrawlComponent implements AfterViewInit, OnDestroy {
   });
   readonly area = computed(() => AREAS[this.view()?.area ?? 0]);
   readonly enemies = computed(() => (this.phase() === 'battle' || this.phase() === 'over' ? (this.view()?.enemies ?? []) : []));
-  readonly relics = computed(() => (this.view()?.relics ?? []).map((id) => RELICS[id]));
+  /** Relics owned, one entry per kind (stacked copies are counted by `relicCounts`). */
+  readonly relics = computed(() => [...new Set(this.view()?.relics ?? [])].map((id) => RELICS[id]));
+  readonly relicCounts = computed(() => {
+    const counts: Partial<Record<string, number>> = {};
+    for (const id of this.view()?.relics ?? []) counts[id] = (counts[id] ?? 0) + 1;
+    return counts;
+  });
   /** The relic whose effect is shown above the relic row. */
   readonly relicTip = signal<Relic | null>(null);
   private relicTipTimer?: ReturnType<typeof setTimeout>;
@@ -534,7 +540,7 @@ export class PotionCrawlComponent implements AfterViewInit, OnDestroy {
         }
       } else if (event.type === 'secondWind') {
         this.float(0, 'Second Wind!', 'heal');
-        this.say('Your Second Wind keeps you on your feet!');
+        this.say('Your Second Wind keeps you on your feet! It is used up.');
       } else {
         this.float(0, `🛡 -${event.amount} faded`, 'shield');
         this.refresh();
