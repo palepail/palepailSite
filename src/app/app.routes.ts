@@ -33,6 +33,11 @@ export const routes: Routes = [
       import('./projects/monkeys/monkeys.component').then((m) => m.MonkeysComponent),
   },
   {
+    path: 'projects/interactable/potion-crawl',
+    loadComponent: () =>
+      import('./projects/potion-crawl/potion-crawl.component').then((m) => m.PotionCrawlComponent),
+  },
+  {
     path: 'projects/interactable/minecraft-map',
     loadComponent: () =>
       import('./projects/minecraft-map/minecraft-map.component').then(

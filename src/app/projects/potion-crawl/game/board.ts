@@ -1,0 +1,406 @@
+import { Rng, randomInt, shuffled } from './rng';
+
+/** The six potions. Each does something different in battle (see run.ts). */
+export const POTION_KINDS = ['fire', 'frost', 'venom', 'heal', 'ward', 'arcane'] as const;
+export type PotionKind = (typeof POTION_KINDS)[number];
+/** Sludge is junk enemies drop on the board: it never matches, and clears when a match touches it. */
+export type TileKind = PotionKind | 'sludge';
+/**
+ * volatile: made by matching 4 (or an L/T shape); clears its whole row and column when it goes.
+ * elixir: made by matching 5 in a line; clears every potion of its colour when it goes, or of the
+ * other potion's colour when swapped with it.
+ */
+export type Special = 'none' | 'volatile' | 'elixir';
+
+export interface Tile {
+  id: number;
+  kind: TileKind;
+  special: Special;
+}
+
+export interface Cell {
+  r: number;
+  c: number;
+}
+
+export type ClearCause = 'match' | 'volatile' | 'elixir' | 'splash';
+
+export interface ClearedTile {
+  cell: Cell;
+  tile: Tile;
+  cause: ClearCause;
+}
+
+export interface Move {
+  id: number;
+  from: Cell;
+  to: Cell;
+}
+
+export interface Spawn {
+  tile: Tile;
+  cell: Cell;
+  /** The row it falls from: negative, above the board. */
+  fromRow: number;
+}
+
+export type KindCounts = Record<PotionKind, number>;
+
+/** One round of clearing, falling and refilling. A swap produces one step per cascade. */
+export interface Step {
+  /** 1 for the swap's own matches, 2 for the first cascade, and so on. */
+  combo: number;
+  cleared: ClearedTile[];
+  /** Tiles that became specials where a big match was made (they stay on the board). */
+  upgraded: { cell: Cell; tile: Tile }[];
+  falls: Move[];
+  spawns: Spawn[];
+  /** Potions used up this step, by kind, including the ones that became specials. */
+  counts: KindCounts;
+  /** Specials that went off this step. */
+  triggered: Special[];
+}
+
+export type SwapResult =
+  | { valid: false }
+  | { valid: true; steps: Step[]; reshuffle: Move[] | null };
+
+export function emptyCounts(): KindCounts {
+  return { fire: 0, frost: 0, venom: 0, heal: 0, ward: 0, arcane: 0 };
+}
+
+const key = (cell: Cell) => cell.r * 100 + cell.c;
+
+export class Board {
+  readonly grid: (Tile | null)[][];
+  private nextId = 1;
+
+  constructor(
+    readonly rows: number,
+    readonly cols: number,
+    private readonly rng: Rng,
+  ) {
+    this.grid = Array.from({ length: rows }, () => Array<Tile | null>(cols).fill(null));
+    this.fillWithoutMatches();
+    if (!this.hasMove()) this.reshuffle();
+  }
+
+  at(cell: Cell): Tile | null {
+    return this.grid[cell.r]?.[cell.c] ?? null;
+  }
+
+  inBounds(cell: Cell): boolean {
+    return cell.r >= 0 && cell.r < this.rows && cell.c >= 0 && cell.c < this.cols;
+  }
+
+  static adjacent(a: Cell, b: Cell): boolean {
+    return Math.abs(a.r - b.r) + Math.abs(a.c - b.c) === 1;
+  }
+
+  /** Every tile with its cell, top-left first. */
+  tiles(): { cell: Cell; tile: Tile }[] {
+    const all: { cell: Cell; tile: Tile }[] = [];
+    for (let r = 0; r < this.rows; r++) {
+      for (let c = 0; c < this.cols; c++) {
+        const tile = this.grid[r][c];
+        if (tile) all.push({ cell: { r, c }, tile });
+      }
+    }
+    return all;
+  }
+
+  /**
+   * Swaps two neighbouring tiles. A swap that makes no match (and involves no elixir) is undone
+   * and reported as invalid. Otherwise all matches, specials and cascades are resolved, and the
+   * board is reshuffled if no move is left.
+   */
+  trySwap(a: Cell, b: Cell): SwapResult {
+    const first = this.at(a);
+    const second = this.at(b);
+    if (!first || !second || !Board.adjacent(a, b)) return { valid: false };
+    if (first.kind === 'sludge' || second.kind === 'sludge') return { valid: false };
+
+    this.swapTiles(a, b);
+    let initial: Map<number, ClearedTile> | null = null;
+    if (first.special === 'elixir' || second.special === 'elixir') {
+      // After the swap, `first` sits at b and `second` at a.
+      initial = this.elixirSwapClears(b, first, a, second);
+    } else if (this.findGroups().length === 0) {
+      this.swapTiles(a, b);
+      return { valid: false };
+    }
+
+    const steps = this.resolve([a, b], initial);
+    const reshuffle = this.hasMove() ? null : this.reshuffle();
+    return { valid: true, steps, reshuffle };
+  }
+
+  /** Turns up to `count` plain potions into sludge. Returns the tiles that changed. */
+  addSludge(count: number): { cell: Cell; tile: Tile }[] {
+    const candidates = this.tiles().filter(({ tile }) => tile.kind !== 'sludge' && tile.special === 'none');
+    const changed = shuffled(this.rng, candidates).slice(0, count);
+    for (const { cell } of changed) {
+      const tile: Tile = { id: this.nextId++, kind: 'sludge', special: 'none' };
+      this.grid[cell.r][cell.c] = tile;
+    }
+    const result = changed.map(({ cell }) => ({ cell, tile: this.grid[cell.r][cell.c]! }));
+    // Sludge can leave the board without a move; tidy up so play can continue.
+    if (!this.hasMove()) this.reshuffle();
+    return result;
+  }
+
+  /** Whether any swap would make a match. */
+  hasMove(): boolean {
+    for (let r = 0; r < this.rows; r++) {
+      for (let c = 0; c < this.cols; c++) {
+        for (const next of [{ r, c: c + 1 }, { r: r + 1, c }]) {
+          if (!this.inBounds(next)) continue;
+          const a = this.grid[r][c];
+          const b = this.grid[next.r][next.c];
+          if (!a || !b || a.kind === 'sludge' || b.kind === 'sludge') continue;
+          if (a.special === 'elixir' || b.special === 'elixir') return true;
+          this.swapTiles({ r, c }, next);
+          const works = this.findGroups().length > 0;
+          this.swapTiles({ r, c }, next);
+          if (works) return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  /** Rearranges the tiles so there's no match and at least one move. Returns the moves. */
+  reshuffle(): Move[] {
+    const before = this.tiles();
+    const cells = before.map(({ cell }) => cell);
+    for (let attempt = 0; attempt < 200; attempt++) {
+      const order = shuffled(this.rng, before.map(({ tile }) => tile));
+      cells.forEach((cell, i) => (this.grid[cell.r][cell.c] = order[i]));
+      if (this.findGroups().length === 0 && this.hasMove()) break;
+      if (attempt === 199) {
+        // Very crowded with sludge: start fresh potions in the same places.
+        this.fillWithoutMatches();
+      }
+    }
+    const where = new Map(this.tiles().map(({ cell, tile }) => [tile.id, cell]));
+    return before
+      .filter(({ tile }) => where.has(tile.id))
+      .map(({ cell, tile }) => ({ id: tile.id, from: cell, to: where.get(tile.id)! }));
+  }
+
+  // --- Internals -----------------------------------------------------------------------------
+
+  private newPotion(): Tile {
+    return { id: this.nextId++, kind: POTION_KINDS[randomInt(this.rng, POTION_KINDS.length)], special: 'none' };
+  }
+
+  private fillWithoutMatches(): void {
+    for (let r = 0; r < this.rows; r++) {
+      for (let c = 0; c < this.cols; c++) {
+        let tile: Tile;
+        do {
+          tile = this.newPotion();
+        } while (
+          (c >= 2 && this.grid[r][c - 1]?.kind === tile.kind && this.grid[r][c - 2]?.kind === tile.kind) ||
+          (r >= 2 && this.grid[r - 1][c]?.kind === tile.kind && this.grid[r - 2][c]?.kind === tile.kind)
+        );
+        this.grid[r][c] = tile;
+      }
+    }
+  }
+
+  private swapTiles(a: Cell, b: Cell): void {
+    const tile = this.grid[a.r][a.c];
+    this.grid[a.r][a.c] = this.grid[b.r][b.c];
+    this.grid[b.r][b.c] = tile;
+  }
+
+  /** Runs of 3+ matching potions, merged into groups where they cross (L and T shapes). */
+  private findGroups(): { cells: Cell[]; longest: Cell[]; crossed: boolean; kind: PotionKind }[] {
+    const runs: { cells: Cell[]; horizontal: boolean }[] = [];
+    const scan = (horizontal: boolean) => {
+      const outer = horizontal ? this.rows : this.cols;
+      const inner = horizontal ? this.cols : this.rows;
+      for (let o = 0; o < outer; o++) {
+        let start = 0;
+        for (let i = 1; i <= inner; i++) {
+          const cellAt = (n: number): Cell => (horizontal ? { r: o, c: n } : { r: n, c: o });
+          const kindAt = (n: number) => (n < inner ? this.at(cellAt(n))?.kind : undefined);
+          const startKind = kindAt(start);
+          if (i < inner && kindAt(i) === startKind) continue;
+          if (startKind && startKind !== 'sludge' && i - start >= 3) {
+            runs.push({ cells: Array.from({ length: i - start }, (_, n) => cellAt(start + n)), horizontal });
+          }
+          start = i;
+        }
+      }
+    };
+    scan(true);
+    scan(false);
+
+    // Union runs that share a cell.
+    const groups: { runs: typeof runs; cells: Map<number, Cell> }[] = [];
+    for (const run of runs) {
+      const touching = groups.filter((g) => run.cells.some((cell) => g.cells.has(key(cell))));
+      const merged = { runs: [run], cells: new Map(run.cells.map((cell) => [key(cell), cell])) };
+      for (const g of touching) {
+        merged.runs.push(...g.runs);
+        g.cells.forEach((cell, k) => merged.cells.set(k, cell));
+        groups.splice(groups.indexOf(g), 1);
+      }
+      groups.push(merged);
+    }
+    return groups.map((g) => {
+      const longest = g.runs.reduce((a, b) => (b.cells.length > a.cells.length ? b : a)).cells;
+      return {
+        cells: [...g.cells.values()],
+        longest,
+        crossed: g.runs.some((r) => r.horizontal) && g.runs.some((r) => !r.horizontal),
+        kind: this.at(longest[0])!.kind as PotionKind,
+      };
+    });
+  }
+
+  /** What swapping an elixir clears: every potion of the other's kind (or everything, for two). */
+  private elixirSwapClears(cellA: Cell, tileA: Tile, cellB: Cell, tileB: Tile): Map<number, ClearedTile> {
+    const clears = new Map<number, ClearedTile>();
+    const both = tileA.special === 'elixir' && tileB.special === 'elixir';
+    const targetKind = tileA.special === 'elixir' ? tileB.kind : tileA.kind;
+    for (const { cell, tile } of this.tiles()) {
+      if (both ? tile.kind !== 'sludge' : tile.kind === targetKind) {
+        clears.set(key(cell), { cell, tile, cause: 'elixir' });
+      }
+    }
+    for (const [cell, tile] of [
+      [cellA, tileA],
+      [cellB, tileB],
+    ] as const) {
+      if (tile.special === 'elixir') clears.set(key(cell), { cell, tile, cause: 'elixir' });
+    }
+    return clears;
+  }
+
+  private resolve(swapped: Cell[], initial: Map<number, ClearedTile> | null): Step[] {
+    const steps: Step[] = [];
+    for (let combo = 1; combo < 50; combo++) {
+      const clears = new Map<number, ClearedTile>(initial ?? []);
+      const upgraded: { cell: Cell; tile: Tile }[] = [];
+      const protectedCells = new Set<number>();
+      const counts = emptyCounts();
+
+      if (!initial) {
+        const groups = this.findGroups();
+        if (groups.length === 0) break;
+        for (const group of groups) {
+          const special: Special =
+            group.longest.length >= 5 ? 'elixir' : group.longest.length === 4 || group.crossed ? 'volatile' : 'none';
+          let home: Cell | undefined;
+          if (special !== 'none') {
+            const preferred = combo === 1 ? swapped.filter((s) => group.cells.some((g) => key(g) === key(s))) : [];
+            const middle = group.longest[Math.floor(group.longest.length / 2)];
+            home = [...preferred, middle, ...group.cells].find(
+              (cell) => this.at(cell)!.special === 'none' && !protectedCells.has(key(cell)),
+            );
+          }
+          for (const cell of group.cells) {
+            if (home && key(cell) === key(home)) continue;
+            clears.set(key(cell), { cell, tile: this.at(cell)!, cause: 'match' });
+          }
+          if (home) {
+            const tile = this.at(home)!;
+            counts[tile.kind as PotionKind]++;
+            tile.special = special;
+            protectedCells.add(key(home));
+            clears.delete(key(home));
+            upgraded.push({ cell: home, tile });
+          }
+        }
+      }
+      // The elixirs swapped have already gone off (that's what `initial` is).
+      const triggered: Special[] = [];
+      const spent = new Set<number>();
+      if (initial) {
+        for (const { tile, cell } of initial.values()) {
+          if (tile.special === 'elixir' && swapped.some((s) => key(s) === key(cell))) {
+            spent.add(tile.id);
+            triggered.push('elixir');
+          }
+        }
+      }
+      initial = null;
+
+      // Specials going off clear more, which can set off further specials.
+      const queue = [...clears.values()];
+      while (queue.length) {
+        const { cell, tile } = queue.shift()!;
+        if (tile.special === 'none' || tile.kind === 'sludge' || spent.has(tile.id)) continue;
+        triggered.push(tile.special);
+        const extra: Cell[] = [];
+        if (tile.special === 'volatile') {
+          for (let c = 0; c < this.cols; c++) extra.push({ r: cell.r, c });
+          for (let r = 0; r < this.rows; r++) extra.push({ r, c: cell.c });
+        } else {
+          extra.push(...this.tiles().filter((t) => t.tile.kind === tile.kind).map((t) => t.cell));
+        }
+        for (const next of extra) {
+          const nextTile = this.at(next);
+          if (!nextTile || clears.has(key(next)) || protectedCells.has(key(next))) continue;
+          const entry: ClearedTile = { cell: next, tile: nextTile, cause: tile.special };
+          clears.set(key(next), entry);
+          queue.push(entry);
+        }
+      }
+
+      // Matches splash the sludge next to them.
+      for (const { cell, cause } of [...clears.values()]) {
+        if (cause !== 'match') continue;
+        for (const near of [
+          { r: cell.r - 1, c: cell.c },
+          { r: cell.r + 1, c: cell.c },
+          { r: cell.r, c: cell.c - 1 },
+          { r: cell.r, c: cell.c + 1 },
+        ]) {
+          const tile = this.at(near);
+          if (tile?.kind === 'sludge' && !clears.has(key(near))) {
+            clears.set(key(near), { cell: near, tile, cause: 'splash' });
+          }
+        }
+      }
+
+      const cleared = [...clears.values()];
+      for (const { cell, tile } of cleared) {
+        if (tile.kind !== 'sludge') counts[tile.kind]++;
+        this.grid[cell.r][cell.c] = null;
+      }
+      const { falls, spawns } = this.collapse();
+      steps.push({ combo, cleared, upgraded, falls, spawns, counts, triggered });
+    }
+    return steps;
+  }
+
+  /** Drops tiles into gaps and fills the top with new potions. */
+  private collapse(): { falls: Move[]; spawns: Spawn[] } {
+    const falls: Move[] = [];
+    const spawns: Spawn[] = [];
+    for (let c = 0; c < this.cols; c++) {
+      let write = this.rows - 1;
+      for (let r = this.rows - 1; r >= 0; r--) {
+        const tile = this.grid[r][c];
+        if (!tile) continue;
+        if (write !== r) {
+          this.grid[write][c] = tile;
+          this.grid[r][c] = null;
+          falls.push({ id: tile.id, from: { r, c }, to: { r: write, c } });
+        }
+        write--;
+      }
+      const missing = write + 1;
+      for (let r = write; r >= 0; r--) {
+        const tile = this.newPotion();
+        this.grid[r][c] = tile;
+        spawns.push({ tile, cell: { r, c }, fromRow: r - missing });
+      }
+    }
+    return { falls, spawns };
+  }
+}

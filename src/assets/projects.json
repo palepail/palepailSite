@@ -30,6 +30,14 @@
           "status": [{ "name": "In Development" }]
         },
         {
+          "title": "Potion Crawl",
+          "description": "A 3D match-three roguelike: brew combos of potions to battle your way down the alchemist's cellar",
+          "technologies": ["Angular", "TypeScript", "Three.js"],
+          "image": "/resources/images/projects/potionCrawl/preview.svg",
+          "link": "/projects/interactable/potion-crawl",
+          "status": [{ "name": "In Development" }]
+        },
+        {
           "title": "Minecraft World Map",
           "description": "Interactive 3D map of the known world on our Minecraft Bedrock server",
           "technologies": ["Angular", "BlueMap", "Chunker", "Firebase"],
