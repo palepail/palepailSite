@@ -413,6 +413,13 @@
   white-space: nowrap;
 }
 
+.frost {
+  flex: none;
+  font-weight: 700;
+  color: #8fdcff;
+  white-space: nowrap;
+}
+
 .gold {
   flex: none;
   font-weight: 700;
@@ -516,10 +523,6 @@
   border-radius: 8px;
   font-size: 0.82rem;
   text-align: left;
-}
-
-.tag.chilled {
-  background: rgba(79, 200, 255, 0.25);
 }
 
 /* --- Floating numbers ------------------------------------------------------------------- */

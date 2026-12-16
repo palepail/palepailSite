@@ -26,8 +26,6 @@ export interface Enemy {
   /** Turns until it attacks; it attacks when this reaches 0. */
   countdown: number;
   poison: number;
-  /** Delayed by frost since its last attack: it can't be delayed again until it attacks. */
-  chilled: boolean;
   sludge: number;
   armor: number;
   weak: Element[];
@@ -57,6 +55,8 @@ export interface RunState {
   /** Rooms entered this run, across all areas. */
   roomsReached: number;
   secondWindUsed: boolean;
+  /** Frost potions matched toward the next freeze (see `frostThreshold`). */
+  frostCharge: number;
   /** From the Fountain of Clarity: start the next fight fully charged. */
   chargedNextFight: boolean;
 }
@@ -79,6 +79,8 @@ export interface TurnResult {
   mana: number;
   poisoned: number;
   delayed: number;
+  /** How many times frost froze the target this turn. */
+  freezes: number;
   /** The best cascade reached (1 = no cascade). */
   combo: number;
 }
@@ -140,6 +142,7 @@ export function newRun(character: Element, rng: Rng): RunState {
     roomsReached: 0,
     secondWindUsed: false,
     chargedNextFight: false,
+    frostCharge: 0,
   };
 }
 
@@ -197,7 +200,6 @@ export function startFight(state: RunState, kind: FightKind, rng: Rng): void {
       // Stagger groups so they don't all strike on the same turn.
       countdown: template.interval + (i % 2),
       poison: 0,
-      chilled: false,
       sludge: template.sludge ?? 0,
       armor: template.armor ?? 0,
       weak: template.weak ?? [],
@@ -208,6 +210,7 @@ export function startFight(state: RunState, kind: FightKind, rng: Rng): void {
   state.targetUid = state.enemies[0].uid;
   state.shield = state.character === 'frost' ? 8 : 0;
   state.mana = state.chargedNextFight ? state.maxMana : 0;
+  state.frostCharge = 0;
   state.chargedNextFight = false;
 }
 
@@ -216,6 +219,11 @@ export function affinity(state: RunState, enemy: Enemy, element: Element): { mul
   if (enemy.weak.includes(element)) return { multiplier: has(state, 'prism') ? 2 : WEAK, kind: 'weak' };
   if (enemy.resist.includes(element)) return { multiplier: RESIST, kind: 'resist' };
   return { multiplier: 1 };
+}
+
+/** Frost potions needed to freeze the target: fewer for the Cryomancer. */
+export function frostThreshold(state: RunState): number {
+  return state.character === 'frost' ? 4 : 6;
 }
 
 /** Damage per potion for each damaging element, for this character and relics. */
@@ -235,12 +243,12 @@ export function playerTurn(state: RunState, steps: Step[]): TurnResult {
   state.turns++;
   const perCascade = has(state, 'cascadeCharm') ? 0.5 : 0.25;
   const weighted = emptyCounts();
-  let frostMatch = false;
+  let frostPotions = 0;
   const triggered: Special[] = [];
   for (const step of steps) {
     const multiplier = 1 + perCascade * (step.combo - 1);
     for (const kind of POTION_KINDS) weighted[kind] += step.counts[kind] * multiplier;
-    if (step.counts.frost >= 3) frostMatch = true;
+    frostPotions += step.counts.frost;
     triggered.push(...step.triggered);
   }
 
@@ -251,6 +259,7 @@ export function playerTurn(state: RunState, steps: Step[]): TurnResult {
     mana: 0,
     poisoned: 0,
     delayed: 0,
+    freezes: 0,
     combo: steps.reduce((best, step) => Math.max(best, step.combo), 1),
   };
 
@@ -285,13 +294,16 @@ export function playerTurn(state: RunState, steps: Step[]): TurnResult {
     const perPotion = (state.character === 'venom' ? 2 : 1) + (has(state, 'viperFang') ? 1 : 0);
     result.poisoned = Math.round(weighted.venom * perPotion * affinity(state, stillTarget, 'venom').multiplier);
     stillTarget.poison += result.poisoned;
-    // Frost delays the target once; then it's chilled until it next attacks, so it can't be
-    // stalled forever.
-    if (frostMatch && !stillTarget.chilled) {
-      const resist = stillTarget.resist.includes('frost') ? 1 : 0;
-      result.delayed = Math.max(0, 1 + (state.character === 'frost' ? 1 : 0) + (has(state, 'frostCrown') ? 1 : 0) - resist);
+    // Frost builds toward a freeze, like a small special: every few frost potions delay the
+    // target's attack.
+    state.frostCharge += frostPotions;
+    const threshold = frostThreshold(state);
+    result.freezes = Math.floor(state.frostCharge / threshold);
+    state.frostCharge %= threshold;
+    if (result.freezes) {
+      const each = 1 + (has(state, 'frostCrown') ? 1 : 0) - (stillTarget.resist.includes('frost') ? 1 : 0);
+      result.delayed = Math.max(0, result.freezes * each);
       stillTarget.countdown += result.delayed;
-      stillTarget.chilled = result.delayed > 0;
     }
   }
 
@@ -353,10 +365,7 @@ export function useAbility(state: RunState): AbilityResult {
     case 'frost':
       for (const enemy of alive(state)) {
         strike(enemy, power);
-        if (enemy.hp > 0) {
-          enemy.countdown += 2;
-          enemy.chilled = true;
-        }
+        if (enemy.hp > 0) enemy.countdown += 2;
       }
       result.delayed = 2;
       break;
@@ -392,7 +401,6 @@ export function enemyTurn(state: RunState): EnemyEvent[] {
     enemy.countdown--;
     if (enemy.countdown > 0) continue;
     enemy.countdown = enemy.interval;
-    enemy.chilled = false;
     const damage = Math.max(0, enemy.attack - (has(state, 'thickGlass') ? 2 : 0));
     const blocked = Math.min(state.shield, damage);
     state.shield -= blocked;

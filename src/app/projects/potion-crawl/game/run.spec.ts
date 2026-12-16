@@ -42,7 +42,6 @@ function enemy(uid: number, hp: number, extra: Partial<Enemy> = {}): Enemy {
     interval: 2,
     countdown: 2,
     poison: 0,
-    chilled: false,
     sludge: 0,
     armor: 0,
     weak: [],
@@ -100,33 +99,32 @@ describe('run', () => {
     expect(state.shield).toBe(6);
     expect(state.mana).toBe(3);
     expect(state.enemies[0].poison).toBe(6);
+    expect(state.frostCharge).toBe(3);
+  });
+
+  it('every 6 frost potions freeze the target, and the meter carries over', () => {
+    const state = runWith([enemy(1, 500)]);
+    expect(playerTurn(state, [step(1, { frost: 4 })]).freezes).toBe(0);
+    expect(state.frostCharge).toBe(4);
+    const result = playerTurn(state, [step(1, { frost: 3 })]);
+    expect(result.freezes).toBe(1);
+    expect(result.delayed).toBe(1);
     expect(state.enemies[0].countdown).toBe(3);
+    expect(state.frostCharge).toBe(1);
+    // A big clear can freeze more than once.
+    expect(playerTurn(state, [step(1, { frost: 11 })]).freezes).toBe(2);
   });
 
-  it('frost delays an enemy once, then not again until it has attacked', () => {
-    const state = runWith([enemy(1, 500, { countdown: 1 })]);
-    expect(playerTurn(state, [step(1, { frost: 3 })]).delayed).toBe(1);
-    expect(state.enemies[0].countdown).toBe(2);
-    expect(playerTurn(state, [step(1, { frost: 3 })]).delayed).toBe(0);
-    // Two cascading frost matches in one swap still only delay once.
-    const cascade = runWith([enemy(2, 500)]);
-    expect(playerTurn(cascade, [step(1, { frost: 3 }), step(2, { frost: 3 })]).delayed).toBe(1);
-    // Once it attacks, frost works on it again.
-    enemyTurn(state);
-    enemyTurn(state);
-    expect(state.enemies[0].chilled).toBe(false);
-    expect(playerTurn(state, [step(1, { frost: 3 })]).delayed).toBe(1);
-  });
-
-  it('the Cryomancer delays 2 turns per chill', () => {
+  it('the Cryomancer freezes every 4 frost potions', () => {
     const state = runWith([enemy(1, 500)], 'frost');
-    expect(playerTurn(state, [step(1, { frost: 3 })]).delayed).toBe(2);
-    expect(playerTurn(state, [step(1, { frost: 3 })]).delayed).toBe(0);
+    expect(playerTurn(state, [step(1, { frost: 4 })]).delayed).toBe(1);
   });
 
   it('enemies resistant to frost are delayed less', () => {
     const state = runWith([enemy(1, 50, { resist: ['frost'] })]);
-    expect(playerTurn(state, [step(1, { frost: 3 })]).delayed).toBe(0);
+    const result = playerTurn(state, [step(1, { frost: 6 })]);
+    expect(result.freezes).toBe(1);
+    expect(result.delayed).toBe(0);
   });
 
   it('enemies count down, attack at 0, and shields block first', () => {

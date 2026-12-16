@@ -280,6 +280,13 @@ export class GameAudio {
     }
   }
 
+  /** The frost meter filling: the target freezes. */
+  freeze(): void {
+    this.noise({ dur: 0.25, gain: 0.18, filter: { type: 'highpass', freq: 3000 } });
+    [2093, 2637, 3136].forEach((f, i) => this.tone({ at: 0.04 + i * 0.05, freq: f, type: 'sine', dur: 0.5, gain: 0.07 }));
+    this.tone({ freq: 400, slideTo: 1200, type: 'triangle', dur: 0.15, gain: 0.06 });
+  }
+
   /** A volatile going off. */
   blast(): void {
     this.noise({ dur: 0.5, gain: 0.4, filter: { type: 'lowpass', freq: 1500, to: 200 } });

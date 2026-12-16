@@ -86,13 +86,6 @@
                       >{{ elementIcon(element) }}½</span
                     >
                   }
-                  @if (enemy.chilled) {
-                    <span
-                      class="tag chilled"
-                      title="Chilled: frost can't delay it again until it attacks"
-                      >❄</span
-                    >
-                  }
                   @if (enemy.poison) {
                     <span class="tag poison" title="Poison">☠{{ enemy.poison }}</span>
                   }
@@ -273,6 +266,11 @@
               </span>
               <span class="shield" [class.empty]="!run.shield" title="Shield blocks enemy damage"
                 >🛡 {{ run.shield }}</span
+              >
+              <span
+                class="frost"
+                title="Frost meter: when full, your target freezes and its attack is delayed"
+                >❄ {{ run.frostCharge }}/{{ frostNeeded() }}</span
               >
               <span class="gold" title="Gold">🪙 {{ run.gold }}</span>
               @for (f of floatersFor(0); track f.id) {

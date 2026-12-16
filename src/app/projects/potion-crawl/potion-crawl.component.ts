@@ -40,6 +40,7 @@ import {
   pickEvent,
   playerTurn,
   potionDamage,
+  frostThreshold,
   resolveEvent,
   rest,
   shopStock,
@@ -129,6 +130,12 @@ export class PotionCrawlComponent implements AfterViewInit, OnDestroy {
     const view = this.view();
     return view ? abilityPower(view) : 0;
   });
+  /** Frost potions needed for a freeze. */
+  readonly frostNeeded = computed(() => {
+    const view = this.view();
+    return view ? frostThreshold(view) : 6;
+  });
+
   /** Damage per potion for the current character, for the potion guide. */
   /** The one-line header: where you are. */
   readonly location = computed(() => {
@@ -446,7 +453,10 @@ export class PotionCrawlComponent implements AfterViewInit, OnDestroy {
     this.showHits(turn.hits);
     const target = alive(run).find((e) => e.uid === run.targetUid) ?? alive(run)[0];
     if (target && turn.poisoned) this.float(target.uid, `☠ +${turn.poisoned}`, 'poison');
-    if (target && turn.delayed) this.float(target.uid, `❄ +${turn.delayed} turn${turn.delayed > 1 ? 's' : ''}`, 'info');
+    if (target && turn.freezes) {
+      this.audio.freeze();
+      this.float(target.uid, turn.delayed ? `❄ Frozen! +${turn.delayed}` : '❄ Resisted', 'info');
+    }
     if (turn.healed) this.float(0, `+${turn.healed} HP`, 'heal');
     if (turn.shielded) this.float(0, `+${turn.shielded} 🛡`, 'shield');
     if (turn.mana) this.float(0, `+${turn.mana} ✦`, 'mana');

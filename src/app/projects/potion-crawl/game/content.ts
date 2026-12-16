@@ -20,7 +20,7 @@ export interface PotionInfo {
 
 export const POTIONS: Record<PotionKind, PotionInfo> = {
   fire: { kind: 'fire', name: 'Fire', icon: '🔥', shape: 'Round flask', color: '#ff5b3a', effect: 'Burns your target for 3 damage each.' },
-  frost: { kind: 'frost', name: 'Frost', icon: '❄️', shape: 'Tall vial', color: '#4fc8ff', effect: '1 damage each. A match of 3+ delays the target’s attack a turn, once until it attacks again.' },
+  frost: { kind: 'frost', name: 'Frost', icon: '❄️', shape: 'Tall vial', color: '#4fc8ff', effect: '1 damage each. Every 6 frost potions freeze your target, delaying its attack a turn.' },
   venom: { kind: 'venom', name: 'Venom', icon: '🐍', shape: 'Cone flask', color: '#7fdc4a', effect: 'Poisons your target 1 each: it loses that much HP per turn, 1 less each time.' },
   arcane: { kind: 'arcane', name: 'Arcane', icon: '🔮', shape: 'Teardrop', color: '#b18cff', effect: '2 damage each, and charges your special ability.' },
   heal: { kind: 'heal', name: 'Healing', icon: '💗', shape: 'Heart bottle', color: '#ff7ab8', effect: 'Heals you 2 each.' },
@@ -56,7 +56,7 @@ export const CHARACTERS: Record<Element, Character> = {
     title: 'Cryomancer',
     icon: '🧝',
     hp: 60,
-    perks: ['Frost deals 2 and delays attacks 2 turns instead of 1.', 'Starts every fight with 8 shield.'],
+    perks: ['Frost deals 2, and freezes every 4 frost potions instead of 6.', 'Starts every fight with 8 shield.'],
     ability: { name: 'Blizzard', description: 'Frost damage to every enemy and delays all their attacks 2 turns.' },
   },
   venom: {
@@ -182,7 +182,7 @@ export interface Relic {
 
 export const RELICS: Record<RelicId, Relic> = {
   emberCore: { id: 'emberCore', name: 'Ember Core', icon: '🔥', description: 'Fire potions deal +1 damage.' },
-  frostCrown: { id: 'frostCrown', name: 'Frost Crown', icon: '❄️', description: 'Frost delays attacks by 1 more turn.' },
+  frostCrown: { id: 'frostCrown', name: 'Frost Crown', icon: '❄️', description: 'Each freeze delays attacks 1 more turn.' },
   viperFang: { id: 'viperFang', name: 'Viper Fang', icon: '🐍', description: 'Venom potions poison +1.' },
   runeStone: { id: 'runeStone', name: 'Rune Stone', icon: '🪨', description: 'Arcane potions deal +1 damage.' },
   bulwark: { id: 'bulwark', name: 'Bulwark', icon: '🛡️', description: 'Ward potions give +1 shield.' },
