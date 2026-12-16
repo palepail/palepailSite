@@ -16,6 +16,11 @@ export interface Tile {
   id: number;
   kind: TileKind;
   special: Special;
+  /**
+   * Webbed by a spider: can't be swapped and doesn't match. A match next to it tears the web;
+   * lasers and elixirs still clear it.
+   */
+  locked?: boolean;
 }
 
 export interface Cell {
@@ -143,6 +148,7 @@ export class Board {
     const second = this.at(b);
     if (!first || !second || !Board.adjacent(a, b)) return { valid: false };
     if (first.kind === 'sludge' && second.kind === 'sludge') return { valid: false };
+    if (first.locked || second.locked) return { valid: false };
 
     this.swapTiles(a, b);
     let initial: Map<number, ClearedTile> | null = null;
@@ -175,6 +181,15 @@ export class Board {
     return result;
   }
 
+  /** Webs up to `count` plain potions so they can't be swapped or matched. Returns them. */
+  lockTiles(count: number): { cell: Cell; tile: Tile }[] {
+    const candidates = this.tiles().filter(({ tile }) => tile.kind !== 'sludge' && tile.special === 'none' && !tile.locked);
+    const changed = shuffled(this.rng, candidates).slice(0, count);
+    for (const { tile } of changed) tile.locked = true;
+    if (!this.hasMove()) this.reshuffle();
+    return changed;
+  }
+
   /** Whether any swap would make a match. */
   hasMove(): boolean {
     return this.validMoves(true).length > 0;
@@ -194,7 +209,7 @@ export class Board {
           if (!this.inBounds(next)) continue;
           const a = this.grid[r][c];
           const b = this.grid[next.r][next.c];
-          if (!a || !b || (a.kind === 'sludge' && b.kind === 'sludge')) continue;
+          if (!a || !b || (a.kind === 'sludge' && b.kind === 'sludge') || a.locked || b.locked) continue;
           let works = Board.isElixirSwap(a, b);
           if (!works) {
             this.swapTiles({ r, c }, next);
@@ -283,7 +298,7 @@ export class Board {
           let j = i;
           for (; j < inner; j++) {
             const tile = this.at(line[j]);
-            if (!tile || tile.kind === 'sludge') break;
+            if (!tile || tile.kind === 'sludge' || tile.locked) break;
             if (this.isWild(tile)) continue;
             if (kind === null) kind = tile.kind;
             else if (tile.kind !== kind) break;
@@ -429,7 +444,7 @@ export class Board {
         }
       }
 
-      // Matches splash the sludge next to them.
+      // Matches splash the sludge next to them, and tear webs off neighbouring potions.
       for (const { cell, cause } of [...clears.values()]) {
         if (cause !== 'match') continue;
         for (const near of [
@@ -441,6 +456,8 @@ export class Board {
           const tile = this.at(near);
           if (tile?.kind === 'sludge' && !clears.has(key(near))) {
             clears.set(key(near), { cell: near, tile, cause: 'splash' });
+          } else if (tile?.locked && !clears.has(key(near))) {
+            tile.locked = false;
           }
         }
       }

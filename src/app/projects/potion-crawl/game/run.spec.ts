@@ -13,6 +13,7 @@ import {
   nextArea,
   playerTurn,
   potionDamage,
+  jesterPlay,
   resolveEvent,
   shopStock,
   startFight,
@@ -50,6 +51,14 @@ function enemy(uid: number, hp: number, extra: Partial<Enemy> = {}): Enemy {
     weak: [],
     resist: [],
     rank: 'normal',
+    shield: 0,
+    shell: 0,
+    shelled: false,
+    drain: false,
+    venom: 0,
+    web: 0,
+    ink: false,
+    jester: false,
     ...extra,
   };
 }
@@ -134,7 +143,9 @@ describe('run', () => {
     const state = runWith([enemy(1, 50)], 'venom', { shield: 3 });
     // No attack yet; the shield fades by 20% (rounded up).
     expect(enemyTurn(state)).toEqual([{ type: 'fade', amount: 1 }]);
-    expect(enemyTurn(state)).toEqual([{ type: 'attack', uid: 1, damage: 3, blocked: 2, sludge: 0, reflected: 0 }]);
+    expect(enemyTurn(state)).toEqual([
+      { type: 'attack', uid: 1, damage: 3, blocked: 2, sludge: 0, reflected: 0, drained: 0, venom: 0, web: 0, ink: false },
+    ]);
     expect(state.hp).toBe(37);
     expect(state.enemies[0].countdown).toBe(2);
   });
@@ -253,6 +264,75 @@ describe('run', () => {
         }
       }
     }
+  });
+
+  it('vampires heal by the damage that gets through your shield', () => {
+    const state = runWith([enemy(1, 30, { hp: 20, maxHp: 30, countdown: 1, attack: 6, drain: true })], 'fire', { shield: 2 });
+    const events = enemyTurn(state);
+    expect(events).toContainEqual(expect.objectContaining({ type: 'attack', damage: 4, blocked: 2, drained: 4 }));
+    expect(state.enemies[0].hp).toBe(24);
+  });
+
+  it('snails retract into their shell, which soaks damage, then come out to attack', () => {
+    const state = runWith([enemy(1, 40, { countdown: 1, interval: 1, shell: 8 })], 'fire');
+    expect(enemyTurn(state)).toContainEqual({ type: 'shell', uid: 1, amount: 8 });
+    expect(state.hp).toBe(40);
+    // 2 fire = 10 damage: 8 into the shell, 2 through.
+    const hit = playerTurn(state, [step(1, { fire: 2 })]).hits[0];
+    expect(hit).toMatchObject({ damage: 2, blocked: 8 });
+    expect(state.enemies[0].hp).toBe(38);
+    // Next time it acts it comes out and attacks, dropping the shell.
+    expect(enemyTurn(state).some((e) => e.type === 'attack')).toBe(true);
+    expect(state.enemies[0]).toMatchObject({ shelled: false, shield: 0 });
+  });
+
+  it('venomous bites poison you; your poison ticks each enemy turn and ignores shield', () => {
+    const state = runWith([enemy(1, 40, { countdown: 1, interval: 5, attack: 3, venom: 3 })], 'fire');
+    enemyTurn(state);
+    expect(state.poison).toBe(3);
+    expect(state.hp).toBe(37);
+    state.shield = 10;
+    const events = enemyTurn(state);
+    expect(events[0]).toEqual({ type: 'playerPoison', damage: 3 });
+    expect(state.hp).toBe(34);
+    expect(state.poison).toBe(2);
+    // A bite fully blocked by shield doesn't poison.
+    const blocked = runWith([enemy(1, 40, { countdown: 1, attack: 3, venom: 3 })], 'fire', { shield: 10 });
+    enemyTurn(blocked);
+    expect(blocked.poison).toBe(0);
+  });
+
+  it('webbing and ink attacks are reported for the board', () => {
+    const state = runWith([enemy(1, 40, { countdown: 1, web: 2, ink: true })], 'fire');
+    expect(enemyTurn(state)).toContainEqual(expect.objectContaining({ type: 'attack', web: 2, ink: true }));
+  });
+
+  it("the Jester's matches are used against you", () => {
+    const state = runWith([enemy(1, 100, { hp: 80, jester: true, countdown: 1 })], 'fire', { shield: 4 });
+    const events = enemyTurn(state);
+    // It plays the board instead of attacking (the shield fade still happens).
+    expect(events).toContainEqual({ type: 'jester', uid: 1 });
+    expect(events.some((e) => e.type === 'attack')).toBe(false);
+    state.shield = 4;
+    const result = jesterPlay(state, 1, [step(1, { fire: 3, venom: 3, heal: 3, ward: 3 })]);
+    // Area 1: fire 3 each = 9, 4 blocked; venom poisons 3; it heals 6 and shields 6.
+    expect(result).toMatchObject({ damage: 5, blocked: 4, poisoned: 3, healed: 6, shielded: 6 });
+    expect(state.hp).toBe(35);
+    expect(state.poison).toBe(3);
+    expect(state.enemies[0]).toMatchObject({ hp: 86, shield: 6 });
+  });
+
+  it('areas can have more than one boss', () => {
+    const seen = new Set<string>();
+    for (let seed = 1; seed <= 30; seed++) {
+      const rng = createRng(seed);
+      const state = newRun('fire', rng);
+      state.area = 1;
+      state.position = reachable(state.map, null)[0].id;
+      startFight(state, 'boss', rng);
+      seen.add(state.enemies[0].key);
+    }
+    expect([...seen].sort()).toEqual(['jester', 'witch']);
   });
 
   it('Miasma poisons the other enemies for half', () => {

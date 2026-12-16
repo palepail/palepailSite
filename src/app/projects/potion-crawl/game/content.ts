@@ -120,6 +120,18 @@ export interface EnemyTemplate {
   sludge?: number;
   /** Damage it ignores from each of your turns. */
   armor?: number;
+  /** Heals itself by the damage its attacks deal to your HP. */
+  drain?: boolean;
+  /** Takes turns retracting into its shell (gaining this much shield) and attacking. */
+  shell?: number;
+  /** Its attacks poison you this much. */
+  venom?: number;
+  /** Potions it webs when it attacks: webbed potions can't be swapped or matched. */
+  web?: number;
+  /** Its attacks splat ink over part of the board for a few turns. */
+  ink?: boolean;
+  /** Instead of attacking, it takes over your board and makes a swap of its own. */
+  jester?: boolean;
 }
 
 export interface Area {
@@ -127,7 +139,8 @@ export interface Area {
   description: string;
   enemies: EnemyTemplate[];
   elites: EnemyTemplate[];
-  boss: EnemyTemplate;
+  /** One of these guards the end of the area. */
+  bosses: EnemyTemplate[];
 }
 
 /** Stats are for the first area; later areas scale them up (see run.ts). */
@@ -140,27 +153,35 @@ export const AREAS: Area[] = [
       { key: 'slime', name: 'Bog Slime', icon: '🟢', hp: 26, attack: 4, interval: 2, weak: ['fire'], resist: ['venom'] },
       { key: 'rat', name: 'Cellar Rat', icon: '🐀', hp: 20, attack: 5, interval: 2, weak: ['venom'] },
       { key: 'spore', name: 'Sporecap', icon: '🍄', hp: 28, attack: 4, interval: 2, sludge: 1, weak: ['fire'], resist: ['frost'] },
+      { key: 'snail', name: 'Shell Snail', icon: '🐌', hp: 22, attack: 4, interval: 2, shell: 8, weak: ['frost'], resist: ['fire'] },
     ],
     elites: [
       { key: 'ratking', name: 'Rat King', icon: '🐁', hp: 60, attack: 8, interval: 2, weak: ['frost'], resist: ['venom'] },
       { key: 'ooze', name: 'Great Ooze', icon: '🫠', hp: 75, attack: 6, interval: 2, sludge: 2, weak: ['fire', 'arcane'], resist: ['venom', 'frost'] },
+      { key: 'bigsnail', name: 'Armored Snail', icon: '🐚', hp: 60, attack: 8, interval: 2, shell: 18, weak: ['frost'], resist: ['fire'] },
     ],
-    boss: { key: 'cauldron', name: 'Cauldron King', icon: '👑', hp: 150, attack: 10, interval: 3, sludge: 3, weak: ['frost'], resist: ['venom'] },
+    bosses: [{ key: 'cauldron', name: 'Cauldron King', icon: '👑', hp: 150, attack: 10, interval: 3, sludge: 3, weak: ['frost'], resist: ['venom'] }],
   },
   {
     name: 'The Flooded Crypt',
     description: 'Cracked vials leak into still water. Something stirs beneath.',
     enemies: [
       { key: 'imp', name: 'Ember Imp', icon: '👺', hp: 24, attack: 7, interval: 3, weak: ['frost'], resist: ['fire'] },
-      { key: 'spider', name: 'Vial Spider', icon: '🕷️', hp: 24, attack: 5, interval: 2, weak: ['fire'], resist: ['venom'] },
+      { key: 'spider', name: 'Vial Spider', icon: '🕷️', hp: 24, attack: 4, interval: 2, web: 2, weak: ['fire'], resist: ['venom'] },
       { key: 'wraith', name: 'Bottle Wraith', icon: '👻', hp: 30, attack: 5, interval: 2, sludge: 2, weak: ['arcane'], resist: ['venom', 'frost'] },
       { key: 'wisp', name: 'Frost Wisp', icon: '💠', hp: 22, attack: 4, interval: 1, weak: ['fire'], resist: ['frost'] },
+      { key: 'vampire', name: 'Vampire Bat', icon: '🦇', hp: 22, attack: 4, interval: 1, drain: true, weak: ['fire'], resist: ['venom'] },
+      { key: 'octopus', name: 'Ink Octopus', icon: '🐙', hp: 30, attack: 5, interval: 2, ink: true, weak: ['fire'], resist: ['frost'] },
+      { key: 'toad', name: 'Venom Toad', icon: '🐸', hp: 26, attack: 3, interval: 2, venom: 3, weak: ['frost'], resist: ['venom'] },
     ],
     elites: [
       { key: 'golem', name: 'Clay Golem', icon: '🗿', hp: 70, attack: 11, interval: 3, armor: 3, weak: ['frost'], resist: ['venom'] },
       { key: 'lich', name: 'Drowned Lich', icon: '💀', hp: 60, attack: 7, interval: 2, sludge: 2, weak: ['fire'], resist: ['frost', 'arcane'] },
     ],
-    boss: { key: 'witch', name: 'Hex Witch', icon: '🧙‍♂️', hp: 140, attack: 8, interval: 2, sludge: 3, armor: 1, weak: ['venom'], resist: ['arcane'] },
+    bosses: [
+      { key: 'witch', name: 'Hex Witch', icon: '🧙‍♂️', hp: 140, attack: 8, interval: 2, sludge: 3, armor: 1, weak: ['venom'], resist: ['arcane'] },
+      { key: 'jester', name: 'Grinning Jester', icon: '🃏', hp: 150, attack: 0, interval: 2, jester: true, weak: ['arcane'], resist: ['venom'] },
+    ],
   },
   {
     name: "The Alchemist's Sanctum",
@@ -170,12 +191,15 @@ export const AREAS: Area[] = [
       { key: 'homunculus', name: 'Homunculus', icon: '🧟', hp: 34, attack: 8, interval: 3, weak: ['arcane'], resist: ['venom'] },
       { key: 'shade', name: 'Shade', icon: '🌑', hp: 26, attack: 5, interval: 1, sludge: 1, weak: ['fire'], resist: ['frost'] },
       { key: 'glass', name: 'Glass Golem', icon: '🧊', hp: 38, attack: 9, interval: 3, armor: 2, weak: ['fire'], resist: ['frost'] },
+      { key: 'leech', name: 'Blood Leech', icon: '🪱', hp: 32, attack: 6, interval: 2, drain: true, weak: ['fire'], resist: ['frost'] },
+      { key: 'plague', name: 'Plague Moth', icon: '🦋', hp: 28, attack: 4, interval: 2, venom: 4, weak: ['fire'], resist: ['venom'] },
     ],
     elites: [
       { key: 'chimera', name: 'Gilded Chimera', icon: '🦁', hp: 85, attack: 12, interval: 3, weak: ['venom'], resist: ['fire'] },
       { key: 'eye', name: 'Watching Eye', icon: '👁️', hp: 70, attack: 6, interval: 1, weak: ['arcane'], resist: ['venom'] },
+      { key: 'kraken', name: 'Abyssal Kraken', icon: '🦑', hp: 85, attack: 10, interval: 3, ink: true, web: 2, weak: ['arcane'], resist: ['frost'] },
     ],
-    boss: { key: 'drake', name: 'Alembic Drake', icon: '🐉', hp: 180, attack: 15, interval: 3, armor: 2, sludge: 2, weak: ['frost'], resist: ['fire'] },
+    bosses: [{ key: 'drake', name: 'Alembic Drake', icon: '🐉', hp: 180, attack: 15, interval: 3, armor: 2, sludge: 2, weak: ['frost'], resist: ['fire'] }],
   },
 ];
 

@@ -99,6 +99,32 @@
                       >🫧{{ enemy.sludge }}</span
                     >
                   }
+                  @if (enemy.shield) {
+                    <span class="tag" title="Shield: soaks this much of your damage (poison gets through)"
+                      >{{ enemy.shell ? '🐚' : '💠' }}{{ enemy.shield }}</span
+                    >
+                  } @else if (enemy.shell) {
+                    <span class="tag" title="Takes turns retracting into its shell and attacking">🐚</span>
+                  }
+                  @if (enemy.drain) {
+                    <span class="tag" title="Heals by the damage its attacks deal to you">🩸</span>
+                  }
+                  @if (enemy.venom) {
+                    <span class="tag" title="Its bites poison you">🧪{{ enemy.venom }}</span>
+                  }
+                  @if (enemy.web) {
+                    <span class="tag" title="Webs potions so they can't be swapped or matched"
+                      >🕸️{{ enemy.web }}</span
+                    >
+                  }
+                  @if (enemy.ink) {
+                    <span class="tag" title="Squirts ink over part of your shelf">🖋️</span>
+                  }
+                  @if (enemy.jester) {
+                    <span class="tag" title="Takes over your board and makes a swap: what it matches is used against you"
+                      >🃏</span
+                    >
+                  }
                 </span>
               }
               @for (f of floatersFor(enemy.uid); track f.id) {
@@ -267,6 +293,11 @@
               <span class="shield" [class.empty]="!run.shield" title="Shield blocks enemy damage"
                 >🛡 {{ run.shield }}</span
               >
+              @if (run.poison) {
+                <span class="shield" title="Poison: hurts you each enemy turn, 1 less each time (shield doesn't help)"
+                  >☠ {{ run.poison }}</span
+                >
+              }
               <span
                 class="frost"
                 title="Frost meter: when full, your target freezes and its attack is delayed"

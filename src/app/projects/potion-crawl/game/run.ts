@@ -34,6 +34,17 @@ export interface Enemy {
   weak: Element[];
   resist: Element[];
   rank: 'normal' | 'elite' | 'boss';
+  /** Soaks your damage before HP (a snail's shell). Poison gets through. */
+  shield: number;
+  /** Shield a snail gains each time it retracts (0 for everything else). */
+  shell: number;
+  /** In its shell right now: it comes out to attack next time it acts. */
+  shelled: boolean;
+  drain: boolean;
+  venom: number;
+  web: number;
+  ink: boolean;
+  jester: boolean;
 }
 
 export interface RunState {
@@ -64,6 +75,8 @@ export interface RunState {
   chargedNextFight: boolean;
   /** From a Barrier Flask: extra shield at the start of the next fight. */
   shieldNextFight: number;
+  /** Poison on you (from toads and moths): it hurts each enemy turn, 1 less each time. */
+  poison: number;
 }
 
 export type FightKind = 'fight' | 'elite' | 'boss';
@@ -74,6 +87,8 @@ export interface Hit {
   killed: boolean;
   /** How the enemy took it: 'weak' for a weakness, 'resist' for a resistance. */
   affinity?: 'weak' | 'resist';
+  /** Damage its shell soaked up. */
+  blocked?: number;
 }
 
 /** What one swap did, for the HUD. */
@@ -103,7 +118,25 @@ export interface AbilityResult {
 
 export type EnemyEvent =
   | { type: 'poison'; uid: number; damage: number; killed: boolean }
-  | { type: 'attack'; uid: number; damage: number; blocked: number; sludge: number; reflected: number }
+  | {
+      type: 'attack';
+      uid: number;
+      damage: number;
+      blocked: number;
+      sludge: number;
+      reflected: number;
+      /** HP the attacker healed by draining you. */
+      drained: number;
+      /** Poison it put on you. */
+      venom: number;
+      /** Potions it webs. */
+      web: number;
+      /** It splats ink on the board. */
+      ink: boolean;
+    }
+  | { type: 'shell'; uid: number; amount: number }
+  | { type: 'jester'; uid: number }
+  | { type: 'playerPoison'; damage: number }
   | { type: 'secondWind'; hp: number }
   | { type: 'contagion'; uid: number; amount: number; to: number[] }
   | { type: 'fade'; amount: number };
@@ -181,6 +214,7 @@ export function newRun(character: PotionKind, rng: Rng): RunState {
     roomsReached: 0,
     chargedNextFight: false,
     shieldNextFight: 0,
+    poison: 0,
     frostCharge: 0,
   };
 }
@@ -217,7 +251,7 @@ export function startFight(state: RunState, kind: FightKind, rng: Rng): void {
   const row = currentNode(state)?.row ?? 0;
   let templates: EnemyTemplate[];
   if (kind === 'boss') {
-    templates = [area.boss];
+    templates = [pick(rng, area.bosses)];
   } else if (kind === 'elite') {
     templates = [pick(rng, area.elites)];
     if (state.area === 2) templates.push(pick(rng, area.enemies));
@@ -247,6 +281,14 @@ export function startFight(state: RunState, kind: FightKind, rng: Rng): void {
       weak: template.weak ?? [],
       resist: template.resist ?? [],
       rank,
+      shield: 0,
+      shell: Math.round((template.shell ?? 0) * ATTACK_SCALE[state.area]),
+      shelled: false,
+      drain: !!template.drain,
+      venom: Math.round((template.venom ?? 0) * ATTACK_SCALE[state.area]),
+      web: template.web ?? 0,
+      ink: !!template.ink,
+      jester: !!template.jester,
     };
   });
   state.targetUid = state.enemies[0].uid;
@@ -259,6 +301,7 @@ export function startFight(state: RunState, kind: FightKind, rng: Rng): void {
   state.frostCharge = 0;
   state.chargedNextFight = false;
   state.shieldNextFight = 0;
+  state.poison = 0;
 }
 
 /** How hard an element hits an enemy: more against a weakness, less against a resistance. */
@@ -357,10 +400,19 @@ export function playerTurn(state: RunState, steps: Step[]): TurnResult {
     damage = Math.max(0, Math.round(damage) - first.armor);
     for (const enemy of [first, ...alive(state).filter((e) => e !== first)]) {
       if (damage <= 0) break;
+      const blocked = Math.min(enemy.shield, damage);
+      enemy.shield -= blocked;
+      damage -= blocked;
       const dealt = Math.min(enemy.hp, damage);
       enemy.hp -= dealt;
       damage -= dealt;
-      result.hits.push({ uid: enemy.uid, damage: dealt, killed: enemy.hp <= 0, affinity: enemy === first ? best : undefined });
+      result.hits.push({
+        uid: enemy.uid,
+        damage: dealt,
+        killed: enemy.hp <= 0,
+        affinity: enemy === first ? best : undefined,
+        ...(blocked ? { blocked } : {}),
+      });
     }
   }
 
@@ -449,14 +501,18 @@ function spreadContagion(state: RunState): { uid: number; amount: number; to: nu
 }
 
 function dealDamage(hits: Hit[], enemy: Enemy, amount: number, affinityKind?: Hit['affinity']): void {
-  const dealt = Math.min(enemy.hp, amount);
+  // A shell soaks damage first.
+  const blocked = Math.min(enemy.shield, amount);
+  enemy.shield -= blocked;
+  const dealt = Math.min(enemy.hp, amount - blocked);
   enemy.hp -= dealt;
   const hit = hits.find((h) => h.uid === enemy.uid);
   if (hit) {
     hit.damage += dealt;
     hit.killed ||= enemy.hp <= 0;
+    if (blocked) hit.blocked = (hit.blocked ?? 0) + blocked;
   } else {
-    hits.push({ uid: enemy.uid, damage: dealt, killed: enemy.hp <= 0, affinity: affinityKind });
+    hits.push({ uid: enemy.uid, damage: dealt, killed: enemy.hp <= 0, affinity: affinityKind, ...(blocked ? { blocked } : {}) });
   }
 }
 
@@ -530,6 +586,15 @@ export function useAbility(state: RunState): AbilityResult {
  */
 export function enemyTurn(state: RunState): EnemyEvent[] {
   const events: EnemyEvent[] = [];
+  // Your own poison hurts first, ignoring shield.
+  if (state.poison > 0) {
+    const damage = state.poison;
+    state.hp -= damage;
+    state.poison--;
+    events.push({ type: 'playerPoison', damage });
+    saveWithSecondWind(state, events);
+    if (state.hp <= 0) return events;
+  }
   for (const enemy of alive(state)) {
     if (enemy.poison > 0) {
       const dealt = Math.min(enemy.hp, enemy.poison);
@@ -544,21 +609,48 @@ export function enemyTurn(state: RunState): EnemyEvent[] {
     enemy.countdown--;
     if (enemy.countdown > 0) continue;
     enemy.countdown = enemy.interval;
+    // The Jester plays your board instead of attacking (see `jesterPlay`).
+    if (enemy.jester) {
+      events.push({ type: 'jester', uid: enemy.uid });
+      continue;
+    }
+    // Snails alternate: retract into the shell, then come out to attack.
+    if (enemy.shell && !enemy.shelled) {
+      enemy.shelled = true;
+      enemy.shield = enemy.shell;
+      events.push({ type: 'shell', uid: enemy.uid, amount: enemy.shell });
+      continue;
+    }
+    if (enemy.shelled) {
+      enemy.shelled = false;
+      enemy.shield = 0;
+    }
     const damage = Math.max(0, enemy.attack - (has(state, 'thickGlass') ? 2 : 0));
     const blocked = Math.min(state.shield, damage);
     state.shield -= blocked;
     state.hp -= damage - blocked;
+    // Vampires heal by what gets through; venom only takes if the bite does.
+    const drained = enemy.drain ? Math.min(enemy.maxHp - enemy.hp, damage - blocked) : 0;
+    enemy.hp += drained;
+    const venom = damage - blocked > 0 ? enemy.venom : 0;
+    state.poison += venom;
     // The Warden's shield throws half of what it blocks back at the attacker.
     const reflectShare = (state.character === 'ward' ? 0.5 : 0) + (has(state, 'thornedBuckler') ? 0.25 : 0);
     const reflected = Math.min(enemy.hp, Math.ceil(blocked * reflectShare));
     enemy.hp -= reflected;
-    events.push({ type: 'attack', uid: enemy.uid, damage: damage - blocked, blocked, sludge: enemy.sludge, reflected });
-    if (state.hp <= 0 && has(state, 'secondWind')) {
-      // One use: it's spent once it saves you.
-      state.relics.splice(state.relics.indexOf('secondWind'), 1);
-      state.hp = Math.ceil(state.maxHp / 2);
-      events.push({ type: 'secondWind', hp: state.hp });
-    }
+    events.push({
+      type: 'attack',
+      uid: enemy.uid,
+      damage: damage - blocked,
+      blocked,
+      sludge: enemy.sludge,
+      reflected,
+      drained,
+      venom,
+      web: enemy.web,
+      ink: enemy.ink,
+    });
+    saveWithSecondWind(state, events);
     if (state.hp <= 0) break;
   }
   // Enemies killed by reflected blows spread their poison too.
@@ -571,6 +663,56 @@ export function enemyTurn(state: RunState): EnemyEvent[] {
   }
   if (!alive(state).some((e) => e.uid === state.targetUid)) state.targetUid = alive(state)[0]?.uid ?? 0;
   return events;
+}
+
+/** Second Wind: one use, spent the moment it saves you. */
+function saveWithSecondWind(state: RunState, events: EnemyEvent[]): void {
+  if (state.hp > 0 || !has(state, 'secondWind')) return;
+  state.relics.splice(state.relics.indexOf('secondWind'), 1);
+  state.hp = Math.ceil(state.maxHp / 2);
+  events.push({ type: 'secondWind', hp: state.hp });
+}
+
+/** What the Jester's swap did to you and to itself. */
+export interface JesterResult {
+  damage: number;
+  blocked: number;
+  healed: number;
+  shielded: number;
+  poisoned: number;
+  secondWind: boolean;
+}
+
+/**
+ * The Jester's turn on your board: the potions it matches work for it. Fire, frost and arcane hit
+ * you (shield blocks), venom poisons you, healing heals it and ward shields it. Cascades count
+ * like yours, and it all grows with the area.
+ */
+export function jesterPlay(state: RunState, uid: number, steps: Step[]): JesterResult {
+  const jester = state.enemies.find((e) => e.uid === uid);
+  const result: JesterResult = { damage: 0, blocked: 0, healed: 0, shielded: 0, poisoned: 0, secondWind: false };
+  if (!jester) return result;
+  const scale = ATTACK_SCALE[state.area];
+  const weighted = emptyCounts();
+  for (const step of steps) {
+    const multiplier = 1 + 0.25 * (step.combo - 1);
+    for (const kind of POTION_KINDS) weighted[kind] += step.counts[kind] * multiplier;
+  }
+  const damage = Math.round((weighted.fire * 3 + weighted.frost + weighted.arcane * 2) * scale);
+  result.blocked = Math.min(state.shield, damage);
+  state.shield -= result.blocked;
+  result.damage = damage - result.blocked;
+  state.hp -= result.damage;
+  result.poisoned = Math.round(weighted.venom * scale);
+  state.poison += result.poisoned;
+  result.healed = Math.min(jester.maxHp - jester.hp, Math.round(weighted.heal * 2 * scale));
+  jester.hp += result.healed;
+  result.shielded = Math.round(weighted.ward * 2 * scale);
+  jester.shield += result.shielded;
+  const events: EnemyEvent[] = [];
+  saveWithSecondWind(state, events);
+  result.secondWind = events.length > 0;
+  return result;
 }
 
 // --- Rewards, shops, rests and events ----------------------------------------------------------
@@ -605,6 +747,7 @@ function unownedBossRelics(state: RunState, rng: Rng): RelicId[] {
 /** Ends a won fight: gold, and three rewards to choose from. Elites and bosses offer relics. */
 export function finishFight(state: RunState, kind: FightKind, rng: Rng): { gold: number; choices: Reward[] } {
   state.shield = 0;
+  state.poison = 0;
   state.enemies = [];
   // Extra HP from the Overflowing Chalice only lasts the fight.
   state.hp = Math.min(state.hp, state.maxHp);

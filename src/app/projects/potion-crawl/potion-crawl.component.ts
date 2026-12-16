@@ -43,6 +43,7 @@ import {
   frostThreshold,
   dropWeights,
   boardRules,
+  jesterPlay,
   resolveEvent,
   rest,
   shopStock,
@@ -397,6 +398,8 @@ export class PotionCrawlComponent implements AfterViewInit, OnDestroy {
 
   enemyIntent(enemy: Enemy): string {
     const turns = enemy.countdown === 1 ? 'next turn' : `in ${enemy.countdown}`;
+    if (enemy.jester) return `🃏 plays your board ${turns}`;
+    if (enemy.shell && !enemy.shelled) return `🐚 retracts ${turns}`;
     return `⚔ ${enemy.attack} ${turns}`;
   }
 
@@ -418,6 +421,8 @@ export class PotionCrawlComponent implements AfterViewInit, OnDestroy {
     this.fightKind = kind;
     startFight(run, kind, this.rng);
     this.board = new Board(BOARD_SIZE, BOARD_SIZE, this.rng, dropWeights(run), boardRules(run));
+    this.inkSpots = [];
+    this.renderer?.setInk([]);
     this.phase.set('battle');
     this.refresh();
     const enemies = run.enemies;
@@ -454,6 +459,7 @@ export class PotionCrawlComponent implements AfterViewInit, OnDestroy {
       return;
     }
 
+    this.tickInk();
     for (const step of result.steps) {
       const made = step.upgraded.map((u) => u.tile.special);
       if (made.includes('elixir')) this.banner.set('✨ Elixir! ✨');
@@ -493,6 +499,82 @@ export class PotionCrawlComponent implements AfterViewInit, OnDestroy {
     await this.enemiesAct(run, board);
   }
 
+  /** Ink splats on the board, and how many of your turns each has left. */
+  private inkSpots: { cell: Cell; turns: number }[] = [];
+
+  /** An octopus inks a random 3×3 patch of the board for 3 of your turns. */
+  private addInk(): void {
+    const cell = { r: 1 + Math.floor(this.rng() * (BOARD_SIZE - 2)), c: 1 + Math.floor(this.rng() * (BOARD_SIZE - 2)) };
+    this.inkSpots.push({ cell, turns: 3 });
+    this.renderer?.setInk(this.inkSpots.map((s) => s.cell));
+  }
+
+  /** Each swap you make washes the ink away a little. */
+  private tickInk(): void {
+    if (!this.inkSpots.length) return;
+    for (const spot of this.inkSpots) spot.turns--;
+    this.inkSpots = this.inkSpots.filter((s) => s.turns > 0);
+    this.renderer?.setInk(this.inkSpots.map((s) => s.cell));
+  }
+
+  /**
+   * The Jester's turn: the board is out of your hands while it makes a swap of its own, and what
+   * it matches is used against you (see `jesterPlay`).
+   */
+  private async jesterTurn(run: RunState, board: Board, uid: number): Promise<void> {
+    const jester = run.enemies.find((e) => e.uid === uid);
+    const move = board.findMove(this.rng);
+    if (!jester || !move || !this.renderer) return;
+    this.attacking.set(uid);
+    this.banner.set('🃏 The Jester takes your board!');
+    this.say(`${jester.name} snatches the shelf and makes a move!`);
+    await pause(450);
+    const [a, b] = move;
+    const idA = board.at(a)?.id;
+    const idB = board.at(b)?.id;
+    const result = board.trySwap(a, b);
+    if (!result.valid || idA === undefined || idB === undefined) {
+      this.banner.set(null);
+      this.attacking.set(null);
+      return;
+    }
+    await this.renderer.playSwap(a, b, idA, idB, true);
+    this.audio.swap();
+    for (const step of result.steps) {
+      this.audio.step(step);
+      await this.renderer.playStep(step);
+      if (this.destroyed) return;
+    }
+    if (result.reshuffle) await this.renderer.sync(board);
+    this.banner.set(null);
+    const effect = jesterPlay(run, uid, result.steps);
+    if (effect.damage) {
+      this.audio.hurt();
+      this.hurt.set(true);
+      this.renderer.shake(0.18);
+      this.float(0, `-${effect.damage}`, 'damage');
+    }
+    if (effect.blocked) this.float(0, `🛡 ${effect.blocked} blocked`, 'shield');
+    if (effect.poisoned) this.float(0, `☠ +${effect.poisoned}`, 'poison');
+    if (effect.healed) this.float(uid, `+${effect.healed} HP`, 'heal');
+    if (effect.shielded) this.float(uid, `🛡 +${effect.shielded}`, 'shield');
+    if (effect.secondWind) {
+      this.float(0, 'Second Wind!', 'heal');
+      this.say('Your Second Wind keeps you on your feet! It is used up.');
+    }
+    const parts = [
+      effect.damage + effect.blocked ? `hits you for ${effect.damage + effect.blocked}` : '',
+      effect.poisoned ? `poisons you for ${effect.poisoned}` : '',
+      effect.healed ? `heals ${effect.healed}` : '',
+      effect.shielded ? `shields itself for ${effect.shielded}` : '',
+    ].filter(Boolean);
+    this.say(`The Jester's match ${parts.length ? parts.join(', ') : 'fizzles'}.`);
+    this.refresh();
+    await pause(300);
+    this.hurt.set(false);
+    this.attacking.set(null);
+  }
+
   /** Poison that Miasma or Contagion put on other enemies. */
   private showSpread(spread: { uid: number; amount: number }[]): void {
     for (const { uid, amount } of spread) this.float(uid, `☠ +${amount}`, 'poison');
@@ -504,7 +586,8 @@ export class PotionCrawlComponent implements AfterViewInit, OnDestroy {
     if (hits.some((h) => h.killed)) this.audio.defeatEnemy();
     for (const hit of hits) {
       const suffix = hit.affinity === 'weak' ? ' Weak!' : hit.affinity === 'resist' ? ' Resisted' : '';
-      this.float(hit.uid, `-${hit.damage}${suffix}`, hit.affinity ?? 'damage');
+      if (hit.blocked) this.float(hit.uid, `🐚 ${hit.blocked} blocked`, 'shield');
+      if (hit.damage || !hit.blocked) this.float(hit.uid, `-${hit.damage}${suffix}`, hit.affinity ?? 'damage');
       if (hit.killed) this.say(`${this.run?.enemies.find((e) => e.uid === hit.uid)?.name} is defeated!`);
     }
   }
@@ -513,7 +596,25 @@ export class PotionCrawlComponent implements AfterViewInit, OnDestroy {
     for (const event of enemyTurn(run)) {
       if (this.destroyed) return;
       const enemy = run.enemies.find((e) => 'uid' in event && e.uid === event.uid);
-      if (event.type === 'poison') {
+      if (event.type === 'playerPoison') {
+        this.audio.poisonTick();
+        this.hurt.set(true);
+        this.float(0, `☠ -${event.damage}`, 'poison');
+        this.say(`Poison burns through you for ${event.damage}.`);
+        this.refresh();
+        await pause(250);
+        this.hurt.set(false);
+        continue;
+      } else if (event.type === 'shell') {
+        this.audio.block();
+        this.float(event.uid, `🐚 +${event.amount}`, 'shield');
+        this.say(`${enemy?.name} retracts into its shell.`);
+      } else if (event.type === 'jester') {
+        await this.jesterTurn(run, board, event.uid);
+        if (this.destroyed) return;
+        if (lost(run)) break;
+        continue;
+      } else if (event.type === 'poison') {
         this.audio.poisonTick();
         this.float(event.uid, `☠ -${event.damage}`, 'poison');
         if (event.killed) this.say(`${enemy?.name} succumbs to poison.`);
@@ -527,6 +628,8 @@ export class PotionCrawlComponent implements AfterViewInit, OnDestroy {
           this.float(0, `-${event.damage}`, 'damage');
         }
         if (event.blocked) this.float(0, `🛡 ${event.blocked} blocked`, 'shield');
+        if (event.drained) this.float(event.uid, `🩸 +${event.drained}`, 'heal');
+        if (event.venom) this.float(0, `☠ +${event.venom}`, 'poison');
         if (event.reflected) {
           this.audio.reflect();
           this.float(event.uid, `↩ -${event.reflected}`, 'damage');
@@ -546,6 +649,17 @@ export class PotionCrawlComponent implements AfterViewInit, OnDestroy {
           this.audio.match('sludge');
           this.say(`${enemy?.name} spits sludge onto your potions!`);
           await this.renderer?.sync(board);
+        }
+        if (event.drained) this.say(`${enemy?.name} drinks ${event.drained} of your life.`);
+        if (event.venom) this.say(`${enemy?.name}'s bite poisons you (☠ ${event.venom}).`);
+        if (event.web > 0 && !lost(run)) {
+          board.lockTiles(event.web);
+          this.say(`${enemy?.name} webs ${event.web} potions in place! Match next to them to tear the web.`);
+          await this.renderer?.sync(board);
+        }
+        if (event.ink && !lost(run)) {
+          this.addInk();
+          this.say(`${enemy?.name} squirts ink across your shelf!`);
         }
       } else if (event.type === 'contagion') {
         this.showSpread(event.to.map((uid) => ({ uid, amount: event.amount })));

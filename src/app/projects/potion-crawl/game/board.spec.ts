@@ -178,6 +178,32 @@ describe('Board', () => {
     expect(matched).toEqual(expect.arrayContaining(['0,0', '0,1', '0,2', '0,3', '0,4']));
   });
 
+  it('webbed potions cannot be swapped or matched until a match next to them tears the web', () => {
+    const board = boardFrom(['f f a w', 'h v f i', 'w a h v', 'v h w a']);
+    // Web the fire at (1,2): moving it up would otherwise complete the top row.
+    board.at({ r: 1, c: 2 })!.locked = true;
+    expect(board.trySwap({ r: 0, c: 2 }, { r: 1, c: 2 }).valid).toBe(false);
+    // A webbed potion also breaks a line it's in.
+    const line = boardFrom(['f f a f', 'h v f i', 'w a h v']);
+    line.at({ r: 0, c: 1 })!.locked = true;
+    expect(line.trySwap({ r: 0, c: 2 }, { r: 1, c: 2 }).valid).toBe(false);
+    // A match next to a web tears it off without clearing the potion.
+    const tear = boardFrom(['f f a w', 'h v f i', 'w a h v']);
+    const webbed = tear.at({ r: 1, c: 1 })!;
+    webbed.locked = true;
+    const swap = tear.trySwap({ r: 0, c: 2 }, { r: 1, c: 2 });
+    expect(swap.valid).toBe(true);
+    expect(webbed.locked).toBe(false);
+  });
+
+  it('lockTiles webs plain potions and keeps a move available', () => {
+    const board = new Board(7, 7, createRng(5));
+    const webbed = board.lockTiles(6);
+    expect(webbed).toHaveLength(6);
+    expect(board.tiles().filter((t) => t.tile.locked)).toHaveLength(6);
+    expect(board.hasMove()).toBe(true);
+  });
+
   it('lasered potions are counted, so their effects apply', () => {
     const swap = boardFrom(['h f f* i', 'a v i f', 'w a h v', 'v h a w']).trySwap({ r: 0, c: 3 }, { r: 1, c: 3 });
     if (!swap.valid) throw new Error('expected a valid swap');

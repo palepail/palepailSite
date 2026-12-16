@@ -14,6 +14,8 @@ interface PotionObject {
   tile: Tile;
   special: Special;
   decoration?: THREE.Object3D;
+  /** Spider web drawn over a webbed potion. */
+  web?: THREE.Object3D;
   phase: number;
 }
 
@@ -532,6 +534,109 @@ export class BoardRenderer {
     return ring;
   }
 
+  private webTexture?: THREE.Texture;
+  private inkTexture?: THREE.Texture;
+  private readonly inkGroup = new THREE.Group();
+
+  /** A spider web: spokes and rings, white on transparent. */
+  private makeWebTexture(): THREE.Texture {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 128;
+    const ctx = canvas.getContext('2d')!;
+    ctx.strokeStyle = 'rgba(240,240,255,0.9)';
+    ctx.lineWidth = 2.5;
+    ctx.translate(64, 64);
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(Math.cos(a) * 62, Math.sin(a) * 62);
+      ctx.stroke();
+    }
+    ctx.lineWidth = 1.8;
+    for (const r of [14, 28, 42, 56]) {
+      ctx.beginPath();
+      for (let i = 0; i <= 8; i++) {
+        const a = (i / 8) * Math.PI * 2;
+        const x = Math.cos(a) * r;
+        const y = Math.sin(a) * r;
+        if (i) ctx.lineTo(x, y);
+        else ctx.moveTo(x, y);
+      }
+      ctx.stroke();
+    }
+    return new THREE.CanvasTexture(canvas);
+  }
+
+  /** An ink splat: an inky blob with droplets. */
+  private makeInkTexture(): THREE.Texture {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 256;
+    const ctx = canvas.getContext('2d')!;
+    ctx.fillStyle = '#0d0a1a';
+    let seed = 7;
+    const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    ctx.beginPath();
+    for (let i = 0; i <= 24; i++) {
+      const a = (i / 24) * Math.PI * 2;
+      const r = 92 + rand() * 30;
+      const x = 128 + Math.cos(a) * r;
+      const y = 128 + Math.sin(a) * r;
+      if (i) ctx.lineTo(x, y);
+      else ctx.moveTo(x, y);
+    }
+    ctx.closePath();
+    ctx.fill();
+    for (let i = 0; i < 14; i++) {
+      const a = rand() * Math.PI * 2;
+      const d = 100 + rand() * 24;
+      ctx.beginPath();
+      ctx.arc(128 + Math.cos(a) * d, 128 + Math.sin(a) * d, 4 + rand() * 9, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    return new THREE.CanvasTexture(canvas);
+  }
+
+  /**
+   * Ink from an octopus: each spot hides the 3×3 block of potions around it. Call with the
+   * current spots whenever they change (an empty list clears the ink).
+   */
+  setInk(spots: Cell[]): void {
+    for (const child of [...this.inkGroup.children]) this.inkGroup.remove(child);
+    if (!this.inkGroup.parent) this.boardGroup.add(this.inkGroup);
+    this.inkTexture ??= this.makeInkTexture();
+    for (const spot of spots) {
+      const splat = new THREE.Mesh(
+        new THREE.PlaneGeometry(3.6 * S, 3.6 * S),
+        new THREE.MeshBasicMaterial({ map: this.inkTexture, transparent: true, opacity: 0.97, depthWrite: false }),
+      );
+      const at = this.position(spot);
+      splat.position.set(at.x, at.y, TILE_Z + 0.9);
+      splat.rotation.z = ((spot.r * 7 + spot.c * 3) % 6) * 0.5;
+      splat.renderOrder = 5;
+      this.inkGroup.add(splat);
+    }
+  }
+
+  /** Adds or removes the web on a potion to match its tile's `locked` flag. */
+  private syncWeb(object: PotionObject): void {
+    if (!!object.tile.locked === !!object.web) return;
+    if (object.web) {
+      object.body.remove(object.web);
+      object.web = undefined;
+      return;
+    }
+    this.webTexture ??= this.makeWebTexture();
+    const web = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.0 * S, 1.0 * S),
+      new THREE.MeshBasicMaterial({ map: this.webTexture, transparent: true, depthWrite: false }),
+    );
+    web.position.z = 0.45;
+    web.renderOrder = 3;
+    object.web = web;
+    object.body.add(web);
+  }
+
   private makeGlowTexture(): THREE.Texture {
     const canvas = document.createElement('canvas');
     canvas.width = canvas.height = 64;
@@ -581,6 +686,7 @@ export class BoardRenderer {
 
     const seconds = now / 1000;
     for (const [, object] of this.objects) {
+      this.syncWeb(object);
       const bob = Math.sin(seconds * 1.6 + object.phase) * 0.03;
       object.body.position.y = bob;
       object.body.rotation.y = Math.sin(seconds * 0.8 + object.phase) * 0.35;
