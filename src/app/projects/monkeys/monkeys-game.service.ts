@@ -30,6 +30,9 @@ import { CollisionService } from './collision.service';
 import { MonkeysSfxService } from './monkeys-sfx.service';
 import { DamageService } from './damage.service';
 
+const TICK_MS = 1000 / 60;
+const MAX_TICKS_PER_FRAME = 5;
+
 @Injectable({
   providedIn: 'root',
 })
@@ -60,7 +63,8 @@ export class MonkeysGameService {
   private detonationPhase: 'panning' | 'exploding' = 'panning';
 
   // Turn-based system
-  private lastUpdateTime = Date.now();
+  private lastUpdateTime = 0;
+  private tickAccumulator = 0;
 
   // Flags
   isCharging = false;
@@ -147,6 +151,7 @@ export class MonkeysGameService {
     entity.x = x;
     entity.y = y;
     entity.terrainAngle = this.collisionService.getTerrainAngleAt(x, this.terrainService.terrain);
+    this.collisionService.resetEntity(entity);
     this.physicsService.createEntity(entity, x, y);
   }
 
@@ -386,6 +391,13 @@ export class MonkeysGameService {
   private moveEntity(entity: Player | Enemy, direction: number): boolean {
     if (entity.movementFuel! <= 0) return false;
 
+    const terrain = this.terrainService.terrain;
+    // No walking (or steering) while airborne — only grounded entities can drive.
+    if (!this.collisionService.isGrounded(entity, terrain, 6)) {
+      this.sfxService.stopWalkLoop(entity);
+      return true;
+    }
+
     const moveSpeed = CONST.PLAYER_MOVE_SPEED;
     const vx = direction * moveSpeed;
 
@@ -393,7 +405,8 @@ export class MonkeysGameService {
     const canMove = this.collisionService.canTraverseSlopeInDirection(
       entity.x,
       direction,
-      this.terrainService.terrain,
+      terrain,
+      entity.body.position.y + CONST.TANK_HALF_HEIGHT,
     );
 
     if (canMove) {
@@ -448,13 +461,7 @@ export class MonkeysGameService {
   /** Stop the walk-loop sound for an entity that is no longer on the ground. */
   private stopWalkIfAirborne(entity: Player | Enemy): void {
     if (!entity.body) return;
-    const terrainH = this.collisionService.getTerrainHeightAt(
-      entity.x,
-      this.terrainService.terrain,
-    );
-    const tankBottom = entity.body.position.y + CONST.TANK_HALF_HEIGHT;
-    const isGrounded = terrainH !== -1 && tankBottom >= terrainH - 3;
-    if (!isGrounded) {
+    if (!this.collisionService.isGrounded(entity, this.terrainService.terrain)) {
       this.sfxService.stopWalkLoop(entity);
     }
   }
@@ -465,15 +472,8 @@ export class MonkeysGameService {
    */
   private applyWindToEntity(entity: Player | Enemy) {
     if (!entity.body || this.physicsService.windSpeed <= 0) return;
-    // Skip if entity is on the ground — use terrain proximity, same threshold as collision service.
-    const terrainH = this.collisionService.getTerrainHeightAt(
-      entity.x,
-      this.terrainService.terrain,
-    );
-    if (terrainH !== -1) {
-      const tankBottom = entity.body.position.y + CONST.TANK_HALF_HEIGHT;
-      if (tankBottom >= terrainH - 3) return; // grounded
-    }
+    // Skip if entity is on the ground — same grounded test as the collision service.
+    if (this.collisionService.isGrounded(entity, this.terrainService.terrain)) return;
     this.Body.applyForce(entity.body, entity.body.position, {
       x:
         (this.physicsService.windSpeed *
@@ -1130,10 +1130,28 @@ export class MonkeysGameService {
     this.physicsService.clearTrajectoryCache();
   }
 
+  /**
+   * Advance the game by real elapsed time in fixed 60 Hz ticks. Everything in the simulation
+   * (physics, projectile trajectories, movement fuel, AI timers) is tuned per tick, so running a
+   * whole tick at a fixed rate keeps the game identical on 60, 120 and 144 Hz displays.
+   */
   update() {
-    const now = Date.now();
-    const deltaTime = (now - this.lastUpdateTime) / 1000;
+    const now = performance.now();
+    const elapsed = this.lastUpdateTime ? Math.min(now - this.lastUpdateTime, 250) : TICK_MS;
     this.lastUpdateTime = now;
+    this.tickAccumulator += elapsed;
+    let ticks = 0;
+    while (this.tickAccumulator >= TICK_MS && ticks < MAX_TICKS_PER_FRAME) {
+      this.tick(TICK_MS / 1000);
+      this.tickAccumulator -= TICK_MS;
+      ticks++;
+    }
+    // Drop the backlog after a long stall rather than fast-forwarding through it.
+    if (ticks === MAX_TICKS_PER_FRAME) this.tickAccumulator = 0;
+  }
+
+  private tick(deltaTime: number) {
+    const now = Date.now();
 
     // Check for game over early
     if (
@@ -1173,31 +1191,22 @@ export class MonkeysGameService {
       return;
     }
 
-    // Step physics in fixed sub-steps and snap entities to terrain after EACH step.
-    // This prevents fall-through when entities have high velocity (e.g. post-explosion
-    // knockback): the isCeilingOrDistantWall guard can no longer false-fire because
-    // penetration depth is bounded to a single 16ms step's worth of movement.
-    {
-      const FIXED_STEP_MS = 1000 / 60;
-      const steps = Math.min(Math.round(deltaTime * 1000 / FIXED_STEP_MS), 3);
-      for (let i = 0; i < steps; i++) {
-        this.physicsService.stepOnce();
-        this.physicsService.updateEntityPhysics(this.player);
-        for (const enemy of this.enemies) {
-          if (enemy.body && enemy.active) this.physicsService.updateEntityPhysics(enemy);
-        }
-        this.collisionService.checkPlayerTerrainCollision(
-          this.player,
-          this.terrainService.terrain,
-          this.physicsService,
-        );
-        this.collisionService.checkEnemiesTerrainCollision(
-          this.enemies,
-          this.terrainService.terrain,
-          this.physicsService,
-        );
-      }
+    // One fixed physics step per tick, then sync entities and resolve them against the terrain.
+    this.physicsService.stepOnce();
+    this.physicsService.updateEntityPhysics(this.player);
+    for (const enemy of this.enemies) {
+      if (enemy.body && enemy.active) this.physicsService.updateEntityPhysics(enemy);
     }
+    this.collisionService.checkPlayerTerrainCollision(
+      this.player,
+      this.terrainService.terrain,
+      this.physicsService,
+    );
+    this.collisionService.checkEnemiesTerrainCollision(
+      this.enemies,
+      this.terrainService.terrain,
+      this.physicsService,
+    );
 
     // AFTERMATH: run physics + effects only, then exit
     if (this.currentState === GameState.AFTERMATH) {
@@ -1334,14 +1343,11 @@ export class MonkeysGameService {
 
   handleInput(keys: { [key: string]: boolean }) {
     if (this.currentState === GameState.PLAYING) {
-      const terrainH = this.collisionService.getTerrainHeightAt(
-        this.player.x,
+      const isOnTerrain = this.collisionService.isGrounded(
+        this.player,
         this.terrainService.terrain,
+        6,
       );
-      const isOnTerrain =
-        terrainH !== -1 &&
-        this.player.body != null &&
-        this.player.body.position.y + CONST.TANK_HALF_HEIGHT >= terrainH - 6;
       const oldFacing = this.player.facing;
 
       // Handle facing changes (allowed anytime)
@@ -1430,8 +1436,8 @@ export class MonkeysGameService {
 
   private applyMineHopIfInRange(ownerMines: PlantedMine[]): void {
     const HOP_PROXIMITY = 150;
-    const HOP_VX = 2.5;   // fixed horizontal speed (px/frame)
-    const HOP_VY = -5.0;  // fixed initial vertical speed (upward); gravity=0.5 lands in 20 frames at same height
+    const HOP_VX = 2.5; // fixed horizontal speed (px/frame)
+    const HOP_VY = -5.0; // fixed initial vertical speed (upward); gravity=0.5 lands in 20 frames at same height
     const HOP_FRAMES = 20;
     const entities: (Player | Enemy)[] = [this.player, ...this.enemies];
     for (const mine of ownerMines) {
@@ -1512,7 +1518,6 @@ export class MonkeysGameService {
     return true;
   }
 
-
   /** Called when a batch becomes the active (first) entry in pendingDetonationBatches.
    * Computes each mine's hop velocity toward the nearest entity now (just-in-time) so that later
    * batches use post-explosion entity positions rather than stale T=0 positions. */
@@ -1521,19 +1526,21 @@ export class MonkeysGameService {
     this.applyMineHopIfInRange(batch.mines);
     // Recompute centroid using projected landing positions now that hop velocities are set
     batch.centroid = {
-      x: batch.mines.reduce((s, m) => {
-        if (m.hopFramesLeft !== undefined && m.vx !== undefined) {
-          return s + m.x + m.vx * m.hopFramesLeft;
-        }
-        return s + m.x;
-      }, 0) / batch.mines.length,
-      y: batch.mines.reduce((s, m) => {
-        if (m.hopFramesLeft !== undefined && m.vy !== undefined) {
-          const n = m.hopFramesLeft;
-          return s + m.y + m.vy * n + 0.5 * 0.5 * n * n;
-        }
-        return s + m.y;
-      }, 0) / batch.mines.length,
+      x:
+        batch.mines.reduce((s, m) => {
+          if (m.hopFramesLeft !== undefined && m.vx !== undefined) {
+            return s + m.x + m.vx * m.hopFramesLeft;
+          }
+          return s + m.x;
+        }, 0) / batch.mines.length,
+      y:
+        batch.mines.reduce((s, m) => {
+          if (m.hopFramesLeft !== undefined && m.vy !== undefined) {
+            const n = m.hopFramesLeft;
+            return s + m.y + m.vy * n + 0.5 * 0.5 * n * n;
+          }
+          return s + m.y;
+        }, 0) / batch.mines.length,
     };
     this.detonationPhase = 'panning';
     this.detonationPanMs = Date.now();

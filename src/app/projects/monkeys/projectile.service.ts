@@ -97,8 +97,12 @@ export class ProjectileService {
     let hitX = this.projectile.x;
     let hitY = this.projectile.y;
     let terrainHit = false;
+    // Where along this segment (if anywhere) the shell reaches an entity/shield — terrain only
+    // counts if it is struck before that point.
+    const entityT = this.entityHitT(this.projectile, player, enemies, prevX, prevY);
     for (let s = 0; s <= steps; s++) {
       const t = steps === 0 ? 1 : s / steps;
+      if (entityT >= 0 && t > entityT) break;
       const sx = Math.floor(prevX + segDx * t);
       const sy = Math.floor(prevY + segDy * t);
       const localY = sy - terrainY;
@@ -121,6 +125,12 @@ export class ProjectileService {
       this.destroyTrajectoryProjectile(terrain, player, enemies, physicsService, depthTerrain);
       return;
     }
+    if (entityT >= 0) {
+      // Reached an entity before any terrain: stop at the contact point and resolve the hit
+      // (shield deflection or direct hit) there.
+      this.projectile.x = prevX + segDx * entityT;
+      this.projectile.y = prevY + segDy * entityT;
+    }
 
     // Check offset neighbours at current position for near-miss terrain
     const px = Math.floor(this.projectile.x);
@@ -128,6 +138,7 @@ export class ProjectileService {
     const terrainLocalY = py - terrainY;
 
     if (
+      entityT < 0 &&
       px >= 0 &&
       px < CONST.TERRAIN_WIDTH &&
       terrainLocalY >= 0 &&
@@ -162,7 +173,7 @@ export class ProjectileService {
         break;
       }
     }
-    if (collided) {
+    if (collided && entityT < 0) {
       this.destroyTrajectoryProjectile(terrain, player, enemies, physicsService, depthTerrain);
       return;
     }
@@ -182,7 +193,7 @@ export class ProjectileService {
           this.projectile.owner.x - entity.x,
           this.projectile.owner.y - entity.y,
         );
-        if (sdist < shield && ownerDist >= shield) {
+        if (sdist < shield + 0.01 && ownerDist >= shield) {
           const scale = shield / Math.max(sdist, 0.001);
           this.projectile.x = entity.x + sdx * scale;
           this.projectile.y = entity.y + sdy * scale;
@@ -223,8 +234,8 @@ export class ProjectileService {
       }
     }
 
-    // Check collision with entities
-    if (this.checkEntityCollisions(this.projectile, player, enemies)) {
+    // Check collision with entities (swept from the previous trajectory point)
+    if (this.checkEntityCollisions(this.projectile, player, enemies, prevX, prevY)) {
       this.destroyTrajectoryProjectile(terrain, player, enemies, physicsService, depthTerrain);
       return;
     }
@@ -263,8 +274,7 @@ export class ProjectileService {
 
     // Poison-zone: plant an animated poison cloud instead of exploding
     const poisonMod = projectileSnapshot.bullet.modifiers?.find((m) => m.type === 'poison_zone') as
-      | PoisonZoneModifier
-      | undefined;
+      PoisonZoneModifier | undefined;
     if (poisonMod) {
       this.sfxService.play({ category: projectileSnapshot.bullet.sfxImpact ?? 'explosion' });
       this.poisonZones.push({
@@ -499,47 +509,78 @@ export class ProjectileService {
     return null;
   }
 
-  checkEntityCollisions(projectile: Projectile, player: Player, enemies: Enemy[]): boolean {
+  /**
+   * Earliest point along the segment (fromX,fromY) → (projectile.x,projectile.y) where the
+   * projectile touches an entity hitbox or shield. Returns t in [0,1], or -1 for no hit.
+   * Sweeping the segment (instead of testing only the end point) stops fast shells from
+   * passing straight through a target between two frames.
+   */
+  entityHitT(
+    projectile: Projectile,
+    player: Player,
+    enemies: Enemy[],
+    fromX = projectile.x,
+    fromY = projectile.y,
+  ): number {
     const entities: (Player | Enemy)[] = [player, ...enemies];
     const ignoresShield =
       projectile.bullet.modifiers?.some((m) => m.type === 'ignore_shield') ?? false;
+    // Brief owner grace so a shell can't clip its own (extra) hitboxes as it leaves the barrel.
+    const ownerGrace =
+      projectile.spawnTimeMs !== undefined && Date.now() - projectile.spawnTimeMs < 150;
+    const x1 = projectile.x;
+    const y1 = projectile.y;
+    let best = -1;
+    const consider = (cx: number, cy: number, r: number) => {
+      const t = segmentCircleT(fromX, fromY, x1, y1, cx, cy, r);
+      if (t >= 0 && (best < 0 || t < best)) best = t;
+    };
 
     for (const entity of entities) {
       if (!entity.active) continue;
+      const isOwner = (entity as object) === (projectile.owner as object);
 
-      const dx = entity.x - projectile.x;
-      const dy = entity.y - projectile.y;
-      const distance = Math.sqrt(dx * dx + dy * dy);
-
-      // Check direct body hit using gameplay collision radius (tighter than visual TANK_BODY_RADIUS)
-      if (distance < CONST.PROJECTILE_RADIUS + CONST.TANK_COLLISION_RADIUS) {
-        return true;
-      }
-      // Check extra hitboxes (e.g. snowman upper sphere)
-      for (const hb of entity.vehicle?.hitboxes ?? []) {
-        const hbX = entity.x + entity.facing * (hb.offX ?? 0);
-        const hbDx = hbX - projectile.x;
-        const hbDy = entity.y + hb.offY - projectile.y;
-        if (Math.sqrt(hbDx * hbDx + hbDy * hbDy) < CONST.PROJECTILE_RADIUS + hb.radius) {
-          return true;
+      if (!(isOwner && ownerGrace)) {
+        // Direct body hit using gameplay collision radius (tighter than visual TANK_BODY_RADIUS)
+        consider(entity.x, entity.y, CONST.PROJECTILE_RADIUS + CONST.TANK_COLLISION_RADIUS);
+        // Extra hitboxes (e.g. snowman upper sphere)
+        for (const hb of entity.vehicle?.hitboxes ?? []) {
+          consider(
+            entity.x + entity.facing * (hb.offX ?? 0),
+            entity.y + hb.offY,
+            CONST.PROJECTILE_RADIUS + hb.radius,
+          );
         }
       }
 
-      // Check shield hit (skip owner, shields with no health, and ignore_shield bullets)
-      if (!ignoresShield) {
+      // Shield hit (skip owner, shields with no health, and ignore_shield bullets)
+      if (!ignoresShield && !isOwner) {
         const shield = entity.vehicle?.shieldRadius;
-        if (
-          shield &&
-          (entity.currentShieldHealth ?? 0) > 0 &&
-          (entity as object) !== (projectile.owner as object) &&
-          distance < shield
-        ) {
-          return true;
-        }
+        if (shield && (entity.currentShieldHealth ?? 0) > 0) consider(entity.x, entity.y, shield);
       }
     }
+    return best;
+  }
 
-    return false;
+  /**
+   * Swept entity hit test. On a hit, moves the projectile back to the contact point (so the
+   * explosion happens where it struck, not past the target) and returns true.
+   */
+  checkEntityCollisions(
+    projectile: Projectile,
+    player: Player,
+    enemies: Enemy[],
+    fromX?: number,
+    fromY?: number,
+  ): boolean {
+    const prev = projectile.body?.positionPrev;
+    const x0 = fromX ?? prev?.x ?? projectile.x;
+    const y0 = fromY ?? prev?.y ?? projectile.y;
+    const t = this.entityHitT(projectile, player, enemies, x0, y0);
+    if (t < 0) return false;
+    projectile.x = x0 + (projectile.x - x0) * t;
+    projectile.y = y0 + (projectile.y - y0) * t;
+    return true;
   }
 
   spawnShotgunPellets(
@@ -762,8 +803,7 @@ export class ProjectileService {
 
     if (terrainHit) {
       const bounceTerrainMod = proj.bullet.modifiers?.find((m) => m.type === 'bounce_terrain') as
-        | import('./monkeys.types').BounceTerrainModifier
-        | undefined;
+        import('./monkeys.types').BounceTerrainModifier | undefined;
       if (!bounceTerrainMod) {
         this.destroyTrajectoryProjectile(terrain, player, enemies, physicsService, depthTerrain);
         return;
@@ -981,8 +1021,7 @@ export class ProjectileService {
 
       // Timer fuse: only explode if bullet has fuse_timer modifier
       const fuseModifier = child.bullet.modifiers?.find((m) => m.type === 'fuse_timer') as
-        | FuseTimerModifier
-        | undefined;
+        FuseTimerModifier | undefined;
       if (fuseModifier && Date.now() - (child.spawnTimeMs ?? 0) >= fuseModifier.ms) {
         this.destroyChildProjectile(i, terrain, player, enemies, physicsService, depthTerrain);
         continue;
@@ -1313,7 +1352,7 @@ export class ProjectileService {
       return;
     }
 
-    if (this.checkEntityCollisions(child, player, enemies)) {
+    if (this.checkEntityCollisions(child, player, enemies, prevX, prevY)) {
       this.destroyChildProjectile(index, terrain, player, enemies, physicsService, depthTerrain);
       return;
     }
@@ -1451,9 +1490,10 @@ export class ProjectileService {
         const dx = entity.x - mine.x;
         const dy = entity.y - mine.y;
         const dist = Math.sqrt(dx * dx + dy * dy);
-        const shieldRadius = (entity.vehicle?.shieldRadius ?? 0) > 0 && (entity.currentShieldHealth ?? 0) > 0
-          ? entity.vehicle!.shieldRadius!
-          : 0;
+        const shieldRadius =
+          (entity.vehicle?.shieldRadius ?? 0) > 0 && (entity.currentShieldHealth ?? 0) > 0
+            ? entity.vehicle!.shieldRadius!
+            : 0;
         const triggerRadius = Math.max(contactRadius, shieldRadius);
         if (dist < triggerRadius) {
           triggeredMines.push(mine);
@@ -1475,4 +1515,32 @@ export class ProjectileService {
     }
     return contactedEntity;
   }
+}
+
+/**
+ * Smallest t in [0,1] at which the point (x0,y0)+t·((x1,y1)-(x0,y0)) is within `r` of (cx,cy),
+ * or -1 if the segment never comes that close.
+ */
+export function segmentCircleT(
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  cx: number,
+  cy: number,
+  r: number,
+): number {
+  const fx = x0 - cx;
+  const fy = y0 - cy;
+  const c = fx * fx + fy * fy - r * r;
+  if (c <= 0) return 0; // starts inside
+  const dx = x1 - x0;
+  const dy = y1 - y0;
+  const a = dx * dx + dy * dy;
+  if (a === 0) return -1;
+  const b = 2 * (fx * dx + fy * dy);
+  const disc = b * b - 4 * a * c;
+  if (disc < 0) return -1;
+  const t = (-b - Math.sqrt(disc)) / (2 * a);
+  return t >= 0 && t <= 1 + 1e-9 ? Math.min(t, 1) : -1;
 }

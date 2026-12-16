@@ -22,9 +22,15 @@ class CameraController {
   private readonly TRACKING_MARGIN = 150;
   private readonly MIN_TRACK_DISTANCE = 100;
   private readonly INACTIVITY_DELAY_MS = 1000;
-  private readonly PREDICTION_TIME_S = 0.5;
   private readonly CATCHUP_DISTANCE_THRESHOLD = 150;
   private readonly CAMERA_Y_MIN = -500;
+  /**
+   * Highest the camera goes while following a bullet: the top of the terrain stays on screen
+   * (ground near the bottom edge) and high lobs simply leave the top of the screen until they
+   * come back down, instead of the camera panning up into empty sky.
+   */
+  private readonly PROJECTILE_CAMERA_Y_MIN =
+    CONST.CANVAS_HEIGHT - CONST.TERRAIN_BASE_Y_OFFSET - CONST.CANVAS_HEIGHT * 0.85;
   private readonly CAMERA_Y_MAX = 100;
   private readonly IDLE_MODE_AUTO_FOCUS_MS = 2000;
   private hasLanded = false;
@@ -37,6 +43,14 @@ class CameraController {
   private isTrackingProjectile = false;
   private lastTrackedType: 'projectile' | 'explosion' | null = null;
   private projectileTrackStartMs: number | null = null;
+  private lastUpdateMs = 0;
+  /** How far ahead of the bullet (in 60 Hz game ticks) the camera leads. */
+  private readonly LOOKAHEAD_TICKS = 18;
+  /** Look-ahead ramps in over this long so the camera doesn't lurch at the moment of firing. */
+  private readonly LOOKAHEAD_RAMP_MS = 400;
+  /** The bullet is always kept at least this far inside the screen edges while tracking. */
+  private readonly BULLET_MARGIN_X = 160;
+  private readonly BULLET_MARGIN_Y = 110;
   private isIdleMode = false;
   private idleModeActivityTime = Date.now();
   private isLocked = false;
@@ -167,46 +181,43 @@ class CameraController {
         // The range of bullet world-positions that the camera can centre on without hitting bounds.
         const minBulletX = HW;
         const maxBulletX = CONST.TERRAIN_WIDTH - HW;
-        const minBulletY = this.CAMERA_Y_MIN + HH;
+        const minBulletY = this.PROJECTILE_CAMERA_Y_MIN + HH;
         const maxBulletY = this.CAMERA_Y_MAX + HH;
 
+        const trackElapsed =
+          this.projectileTrackStartMs !== null ? Date.now() - this.projectileTrackStartMs : 0;
+        const lead = Math.min(1, trackElapsed / this.LOOKAHEAD_RAMP_MS) * this.LOOKAHEAD_TICKS;
         if (projectile.trajectory && projectile.trajectoryIndex !== undefined) {
-          const remainingSteps = projectile.trajectory.length - projectile.trajectoryIndex;
-          const trackElapsed = this.projectileTrackStartMs !== null ? Date.now() - this.projectileTrackStartMs : 600;
-          const lookAheadFactor = Math.min(0.5, (trackElapsed / 600) * 0.5);
-          const stepsAhead = Math.floor(remainingSteps * lookAheadFactor);
-          // Walk back from the ideal future index until we find a point the camera can actually centre on.
+          // Lead by a fixed number of ticks along the precomputed path. (Leading by a fraction of
+          // the *remaining* path aimed hundreds of px ahead on long shots and dropped the bullet
+          // off screen.)
           let futureIndex = Math.min(
-            projectile.trajectoryIndex + stepsAhead,
+            projectile.trajectoryIndex + Math.round(lead),
             projectile.trajectory.length - 1,
           );
+          // Walk back from the ideal future index until we find a point the camera can centre on.
           while (futureIndex > projectile.trajectoryIndex) {
             const p = projectile.trajectory[futureIndex];
-            if (p.x >= minBulletX && p.x <= maxBulletX && p.y >= minBulletY && p.y <= maxBulletY) break;
+            if (p.x >= minBulletX && p.x <= maxBulletX && p.y >= minBulletY && p.y <= maxBulletY)
+              break;
             futureIndex--;
           }
-          const futurePos = projectile.trajectory[futureIndex];
+          const futurePos = projectile.trajectory[Math.max(0, futureIndex)] ?? trackPos;
           targetX = futurePos.x - HW;
           targetY = futurePos.y - HH;
         } else if (projectile.body) {
+          // Body velocity is px per tick, so lead by ticks (not seconds).
           const vx = projectile.body.velocity.x;
           const vy = projectile.body.velocity.y;
-          // Reduce prediction time so the lookahead point stays within camera-trackable bounds.
-          let maxT = this.PREDICTION_TIME_S;
-          if (vx > 0) maxT = Math.min(maxT, (maxBulletX - trackPos.x) / vx);
-          else if (vx < 0) maxT = Math.min(maxT, (minBulletX - trackPos.x) / vx);
-          if (vy > 0) maxT = Math.min(maxT, (maxBulletY - trackPos.y) / vy);
-          else if (vy < 0) maxT = Math.min(maxT, (minBulletY - trackPos.y) / vy);
-          const t = Math.max(0, maxT);
-          targetX = trackPos.x + vx * t - HW;
-          targetY = trackPos.y + vy * t - HH;
+          targetX = trackPos.x + vx * lead - HW;
+          targetY = trackPos.y + vy * lead - HH;
         } else {
           // no prediction available, just centre on current position
           targetX = trackPos.x - HW;
           targetY = trackPos.y - HH;
         }
         targetX = Math.max(0, Math.min(CONST.TERRAIN_WIDTH - this.camera.width, targetX));
-        targetY = this.clampCameraY(targetY);
+        targetY = Math.max(this.PROJECTILE_CAMERA_Y_MIN, this.clampCameraY(targetY));
         return { targetX, targetY, type: 'projectile' };
       } else {
         // For impact pos, center without prediction
@@ -428,12 +439,32 @@ class CameraController {
     }
     if (!isFinite(targetX)) targetX = this.camera.x;
     if (!isFinite(targetY)) targetY = this.camera.y;
-    this.camera.x += (targetX - this.camera.x) * lerpFactor;
-    this.camera.y += (targetY - this.camera.y) * lerpFactor;
+    // Lerp factors are tuned per 60 Hz frame; scale them by real elapsed time so the camera
+    // moves at the same speed on 60, 120 and 144 Hz displays.
+    const nowMs = performance.now();
+    const frames = this.lastUpdateMs ? Math.min(4, (nowMs - this.lastUpdateMs) / (1000 / 60)) : 1;
+    this.lastUpdateMs = nowMs;
+    const k = lerpFactor >= 1 ? 1 : 1 - Math.pow(1 - lerpFactor, frames);
+    this.camera.x += (targetX - this.camera.x) * k;
+    this.camera.y += (targetY - this.camera.y) * k;
+
+    // Keep a tracked bullet inside a margin — smoothing alone lags behind fast shells. The
+    // vertical cap below still wins, so high lobs leave the top of the screen.
+    if (projectile) {
+      const bx = projectile.position?.x ?? projectile.x;
+      const by = projectile.position?.y ?? projectile.y;
+      if (isFinite(bx) && isFinite(by)) {
+        const mx = this.BULLET_MARGIN_X;
+        const my = this.BULLET_MARGIN_Y;
+        this.camera.x = Math.min(Math.max(this.camera.x, bx - (this.camera.width - mx)), bx - mx);
+        this.camera.y = Math.min(Math.max(this.camera.y, by - (this.camera.height - my)), by - my);
+      }
+    }
 
     // Clamp to world bounds (standardized clamping for consistent behavior)
     this.camera.x = Math.max(0, Math.min(CONST.TERRAIN_WIDTH - this.camera.width, this.camera.x));
     this.camera.y = this.clampCameraY(this.camera.y);
+    if (projectile) this.camera.y = Math.max(this.PROJECTILE_CAMERA_Y_MIN, this.camera.y);
   }
 
   worldToScreen(worldX: number, worldY: number): { x: number; y: number } {

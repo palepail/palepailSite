@@ -461,7 +461,7 @@ export class MonkeysComponent implements OnInit, OnDestroy, AfterViewInit {
     // Draw sky (entire background)
     this.ctx.fillStyle = CONST.SKY_COLOR; // Sky blue
     this.ctx.fillRect(0, 0, CONST.CANVAS_WIDTH, CONST.CANVAS_HEIGHT);
-    this.bg.drawParallaxBackground(this.cameraController.camera.x);
+    this.bg.drawParallaxBackground(this.cameraController.camera.x, this.cameraController.camera.y);
 
     // Reset render queue — all game-world sprite draws below are deferred until flush
     this.renderQueue = [];
@@ -469,7 +469,7 @@ export class MonkeysComponent implements OnInit, OnDestroy, AfterViewInit {
     // Terrain is queued at layers 1–3, behind all entities
     this.bg.drawTerrain();
     // Instance trees queued at layers 5 / 8 — appear over terrain, behind all entities
-    this.bg.queueEnvironmentTrees(this.cameraController.camera.x);
+    this.bg.queueEnvironmentTrees(this.cameraController.camera.x, this.cameraController.camera.y);
 
     // Draw charge bars (behind tanks)
     if (this.gameService.isPlayerTurn() && this.gameService.player.active) {

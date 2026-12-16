@@ -9,70 +9,155 @@ import { DamageService } from './damage.service';
 export class CollisionService {
   private damageService = inject(DamageService);
 
+  /** Max height (px) an entity can step up in a single physics step without being blocked. */
+  static readonly STEP_UP = 8;
+  /** Feet within this many px above a surface count as standing on it. */
+  static readonly GROUNDED_ZONE = 3;
+
+  /** Last resolved body position per entity, used to sweep terrain checks between steps. */
+  private lastPos = new WeakMap<Player | Enemy, { x: number; y: number }>();
+
+  /** Forget an entity's previous position (spawn / teleport) so the next check doesn't sweep. */
+  resetEntity(entity: Player | Enemy) {
+    this.lastPos.delete(entity);
+  }
+
   checkPlayerTerrainCollision(player: Player, terrain: number[][], physicsService: any) {
-    if (!player.body) return;
-
-    const terrainHeight = this.getTerrainHeightAt(player.x, terrain);
-    if (terrainHeight !== -1) {
-      const terrainAngle = this.getTerrainAngleAt(player.x, terrain);
-      const tankHalfHeight = CONST.TANK_HALF_HEIGHT;
-      const tankBottom = player.body.position.y + tankHalfHeight;
-      const GROUNDED_ZONE = 3;
-
-      if (tankBottom > terrainHeight - GROUNDED_ZONE) {
-        // getTerrainHeightAt returns the topmost solid pixel in the column — for cliff walls and
-        // tunnel ceilings that surface is far above the entity center. Guard against teleporting
-        // entities upward by skipping the snap when the surface is more than 4× half-height above center.
-        const isCeilingOrDistantWall = terrainHeight < player.body.position.y - tankHalfHeight * 4;
-        if (!isCeilingOrDistantWall) {
-          // Kill downward velocity near/at surface to prevent gravity-snap jitter
-          if (player.body.velocity.y > 0) {
-            physicsService.Body.setVelocity(player.body, { x: player.body.velocity.x, y: 0 });
-          }
-          if (tankBottom > terrainHeight) {
-            // Player is below terrain surface, reposition to surface
-            const targetY = terrainHeight - tankHalfHeight;
-            physicsService.Body.setPosition(player.body, { x: player.x, y: targetY });
-            player.y = targetY; // keep entity.y in sync so camera doesn't read stale sunken position
-          }
-        }
-        player.terrainAngle = terrainAngle;
-      }
-    }
+    this.resolveEntityTerrain(player, terrain, physicsService);
   }
 
   checkEnemiesTerrainCollision(enemies: Enemy[], terrain: number[][], physicsService: any) {
     for (const enemy of enemies) {
-      if (enemy.body && enemy.active) {
-        const terrainHeight = this.getTerrainHeightAt(enemy.x, terrain);
-        if (terrainHeight !== -1) {
-          const terrainAngle = this.getTerrainAngleAt(enemy.x, terrain);
-          const tankHalfHeight = CONST.TANK_HALF_HEIGHT;
-          const tankBottom = enemy.body.position.y + tankHalfHeight;
-          const GROUNDED_ZONE = 3;
+      if (enemy.body && enemy.active) this.resolveEntityTerrain(enemy, terrain, physicsService);
+    }
+  }
 
-          enemy.terrainAngle = terrainAngle;
-          if (tankBottom > terrainHeight - GROUNDED_ZONE) {
-            // Same ceiling/wall guard as player: skip snap when surface is far above entity center.
-            const isCeilingOrDistantWall =
-              terrainHeight < enemy.body.position.y - tankHalfHeight * 4;
-            if (!isCeilingOrDistantWall) {
-              // Kill downward velocity near/at surface to prevent gravity-snap jitter
-              if (enemy.body.velocity.y > 0) {
-                physicsService.Body.setVelocity(enemy.body, { x: enemy.body.velocity.x, y: 0 });
-              }
-              if (tankBottom > terrainHeight) {
-                // Enemy is below terrain surface, reposition to surface
-                const targetY = terrainHeight - tankHalfHeight;
-                physicsService.Body.setPosition(enemy.body, { x: enemy.x, y: targetY });
-                enemy.y = targetY; // keep entity.y in sync so camera doesn't read stale sunken position
-              }
-            }
-          }
+  /**
+   * Resolve an entity's body against the terrain bitmap, swept from where it was after the
+   * previous check:
+   *  - horizontally, a rise taller than STEP_UP is a wall and blocks movement (no wall climbing);
+   *  - vertically, the floor is the first solid pixel under the feet — not the topmost pixel in
+   *    the column — so entities stand under overhangs / in tunnels and never tunnel through floors.
+   */
+  resolveEntityTerrain(entity: Player | Enemy, terrain: number[][], physicsService: any) {
+    const body = entity.body;
+    if (!body) return;
+    const H = CONST.TANK_HALF_HEIGHT;
+    const STEP = CollisionService.STEP_UP;
+    let x = body.position.x;
+    let y = body.position.y;
+    let vx = body.velocity.x;
+    let vy = body.velocity.y;
+
+    let prev = this.lastPos.get(entity);
+    // Treat big jumps (spawn, respawn, scripted moves) as teleports rather than sweeping them.
+    if (!prev || Math.abs(prev.x - x) > 64 || Math.abs(prev.y - y) > 200) prev = { x, y };
+
+    // ── Horizontal: walk column by column toward the new x, stopping at walls ──
+    const feet = Math.min(prev.y, y) + H;
+    const fromCol = Math.floor(prev.x);
+    const toCol = Math.floor(x);
+    if (toCol !== fromCol) {
+      const dir = Math.sign(toCol - fromCol);
+      for (let col = fromCol + dir; col !== toCol + dir; col += dir) {
+        if (this.isWallAt(col, feet, terrain)) {
+          x = dir > 0 ? col - 0.01 : col + 1;
+          vx = 0;
+          break;
         }
-        // If no terrain at enemy position, let it fall under gravity
       }
     }
+
+    // ── Vertical ──
+    const prevBottom = prev.y + H;
+    let bottom = y + H;
+    if (vy < 0 || bottom < prevBottom) {
+      // Moving up: stop at a ceiling instead of passing through overhangs.
+      const headPrev = prev.y - H;
+      const head = y - H;
+      for (let py = Math.floor(headPrev); py >= Math.floor(head); py--) {
+        if (this.isSolid(x, py, terrain)) {
+          y = py + 1 + H;
+          bottom = y + H;
+          if (vy < 0) vy = 0;
+          break;
+        }
+      }
+    }
+    const surface = this.findSurface(x, Math.min(prevBottom, bottom) - STEP, bottom, terrain);
+    if (surface !== -1 && bottom > surface - CollisionService.GROUNDED_ZONE) {
+      if (vy > 0) vy = 0;
+      if (bottom > surface) y = surface - H;
+      entity.terrainAngle = this.getTerrainAngleAt(x, terrain, surface);
+    }
+
+    if (x !== body.position.x || y !== body.position.y) {
+      physicsService.Body.setPosition(body, { x, y });
+    }
+    if (vx !== body.velocity.x || vy !== body.velocity.y) {
+      physicsService.Body.setVelocity(body, { x: vx, y: vy });
+    }
+    // keep entity.x/y in sync with the body so camera / rendering / hit tests never read stale data
+    entity.x = x;
+    entity.y = y;
+    this.lastPos.set(entity, { x, y });
+  }
+
+  /** True if the entity (feet at `feetY`) is standing on terrain. */
+  isGrounded(
+    entity: Player | Enemy,
+    terrain: number[][],
+    tolerance = CollisionService.GROUNDED_ZONE,
+  ) {
+    if (!entity.body) return false;
+    const bottom = entity.body.position.y + CONST.TANK_HALF_HEIGHT;
+    return (
+      this.findSurface(
+        entity.body.position.x,
+        bottom - CollisionService.STEP_UP,
+        bottom + tolerance,
+        terrain,
+      ) !== -1
+    );
+  }
+
+  /**
+   * First terrain surface (world y of a solid pixel) between `fromY` and `toY` in the column at
+   * `x`. If `fromY` itself is inside terrain, climbs up (at most STEP_UP*2) to the surface.
+   * Returns -1 when there is no surface in range.
+   */
+  findSurface(x: number, fromY: number, toY: number, terrain: number[][]): number {
+    const top = Math.floor(fromY);
+    const end = Math.floor(toY);
+    if (this.isSolid(x, top, terrain)) {
+      let py = top;
+      const limit = top - CollisionService.STEP_UP * 2;
+      while (py > limit && this.isSolid(x, py - 1, terrain)) py--;
+      return py;
+    }
+    for (let py = top + 1; py <= end; py++) {
+      if (this.isSolid(x, py, terrain)) return py;
+    }
+    return -1;
+  }
+
+  /** Is there solid terrain in column `col` between step height and head height? */
+  isWallAt(col: number, feetY: number, terrain: number[][]): boolean {
+    const stepTop = feetY - CollisionService.STEP_UP - 1;
+    const head = feetY - CONST.TANK_HALF_HEIGHT * 2;
+    for (let py = stepTop; py >= head; py -= 3) {
+      if (this.isSolid(col, py, terrain)) return true;
+    }
+    return this.isSolid(col, head, terrain);
+  }
+
+  /** Is the world-space pixel (x, y) solid terrain? */
+  isSolid(x: number, y: number, terrain: number[][]): boolean {
+    const ix = Math.floor(x);
+    if (ix < 0 || ix >= CONST.TERRAIN_WIDTH) return false;
+    const iy = Math.floor(y) - (CONST.CANVAS_HEIGHT - CONST.TERRAIN_BASE_Y_OFFSET);
+    if (iy < 0 || iy >= CONST.TERRAIN_STRIP_HEIGHT) return false;
+    return terrain[ix]?.[iy] === 1;
   }
 
   checkEntitiesFall(player: Player, enemies: Enemy[]) {
@@ -95,15 +180,28 @@ export class CollisionService {
    * based on the forward slope. Shared by moveEntity() and wind-force gating so both systems
    * use identical cliff logic.
    */
-  canTraverseSlopeInDirection(entityX: number, direction: number, terrain: number[][]): boolean {
+  canTraverseSlopeInDirection(
+    entityX: number,
+    direction: number,
+    terrain: number[][],
+    feetY?: number,
+  ): boolean {
     const lookAheadDist = CONST.TERRAIN_SLOPE_SAMPLE_DISTANCE;
     const lookAheadX = entityX + direction * lookAheadDist;
-    const hasTerrain = this.getTerrainHeightAt(lookAheadX, terrain) !== -1;
-    const hCurrent = this.getTerrainHeightAt(entityX, terrain);
-    const hAhead = this.getTerrainHeightAt(lookAheadX, terrain);
-    const forwardAngle =
-      hCurrent !== -1 && hAhead !== -1 ? Math.atan((hAhead - hCurrent) / lookAheadDist) : 0;
-    return !hasTerrain || forwardAngle >= -CONST.MAX_CLIMB_ANGLE;
+    if (feetY === undefined) {
+      const hCurrent = this.getTerrainHeightAt(entityX, terrain);
+      if (hCurrent === -1) return true;
+      feetY = hCurrent;
+    }
+    // Blocked by a ledge taller than STEP_UP right in front of the entity.
+    if (this.isWallAt(Math.floor(entityX) + direction, feetY, terrain)) return false;
+    // Blocked if the column ahead is solid above the steepest climbable rise.
+    const maxRise = Math.tan(CONST.MAX_CLIMB_ANGLE) * lookAheadDist;
+    const probeTop = feetY - maxRise - 1;
+    for (let py = probeTop; py >= probeTop - CONST.TANK_HALF_HEIGHT; py -= 3) {
+      if (this.isSolid(lookAheadX, py, terrain)) return false;
+    }
+    return true;
   }
 
   getTerrainHeightAt(x: number, terrain: number[][]): number {
@@ -118,12 +216,24 @@ export class CollisionService {
     return -1;
   }
 
-  getTerrainAngleAt(x: number, terrain: number[][]): number {
-    const h1 = this.getTerrainHeightAt(x - CONST.TERRAIN_SLOPE_SAMPLE_DISTANCE, terrain);
-    const h2 = this.getTerrainHeightAt(x + CONST.TERRAIN_SLOPE_SAMPLE_DISTANCE, terrain);
+  /**
+   * Slope angle at `x`. With `nearY` (the surface the entity stands on) the slope is sampled
+   * from the surfaces nearest that height, so overhangs above don't skew it.
+   */
+  getTerrainAngleAt(x: number, terrain: number[][], nearY?: number): number {
+    const d = CONST.TERRAIN_SLOPE_SAMPLE_DISTANCE;
+    let h1: number;
+    let h2: number;
+    if (nearY === undefined) {
+      h1 = this.getTerrainHeightAt(x - d, terrain);
+      h2 = this.getTerrainHeightAt(x + d, terrain);
+    } else {
+      h1 = this.findSurface(x - d, nearY - d * 2, nearY + d * 2, terrain);
+      h2 = this.findSurface(x + d, nearY - d * 2, nearY + d * 2, terrain);
+    }
     if (h1 === -1 || h2 === -1) return 0;
 
-    const slope = (h2 - h1) / (2 * CONST.TERRAIN_SLOPE_SAMPLE_DISTANCE);
+    const slope = (h2 - h1) / (2 * d);
     const MAX_ANGLE = Math.PI / 4; // 45° — clamp out crater-edge sampling artifacts
     return Math.max(-MAX_ANGLE, Math.min(MAX_ANGLE, Math.atan(slope)));
   }
