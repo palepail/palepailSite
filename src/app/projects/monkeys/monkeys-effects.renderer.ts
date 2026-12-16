@@ -224,14 +224,27 @@ export class MonkeysEffectsRenderer {
     }
   }
 
+  /**
+   * The field_poison sheet is a one-shot puff: it swells (0–4), peaks (4–6) and fades to nothing
+   * (7–14). Play the swell once as the mushroom's impact burst, then hold the cloud by
+   * ping-ponging the dense frames. (Looping all 15 frames left the zone invisible most of the time.)
+   */
+  private poisonFrame(zone: { spawnMs?: number }, now: number): number {
+    const BURST_FRAMES = 5;
+    const LOOP = [3, 4, 5, 6, 5, 4];
+    const f = Math.floor((now - (zone.spawnMs ?? 0)) / 90);
+    if (zone.spawnMs !== undefined && f < BURST_FRAMES) return Math.max(0, f);
+    return LOOP[Math.floor(now / 140) % LOOP.length];
+  }
+
   drawPoisonZones(): void {
     const { ctx, gameService, spriteService, cameraController, queueDraw } = this.rc;
-    const frameIndex = Math.floor(Date.now() / 100) % 15;
+    const now = Date.now();
     for (const zone of gameService.poisonZones) {
       const screenPos = cameraController.worldToScreen(zone.x, zone.y);
       const drawWidth = zone.radius * 3;
       const drawHeight = zone.radius * 2;
-      const sprite = spriteService.getSprite(`field_poison_${frameIndex}`);
+      const sprite = spriteService.getSprite(`field_poison_${this.poisonFrame(zone, now)}`);
       if (!sprite) continue;
       const s = sprite;
       const sx = screenPos.x + (zone.radius * 0.3) / 2 - drawWidth / 2;

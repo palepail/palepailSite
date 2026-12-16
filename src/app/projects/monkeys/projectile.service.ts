@@ -259,15 +259,7 @@ export class ProjectileService {
 
     // Stick-on-terrain: plant mine instead of exploding
     if (projectileSnapshot.bullet.modifiers?.some((m) => m.type === 'stick_on_terrain')) {
-      this.plantedMines.push({
-        x: explosionX,
-        y: explosionY,
-        batchId: projectileSnapshot.batchId ?? 0,
-        health: 30,
-        owner: projectileSnapshot.owner,
-        bullet: projectileSnapshot.bullet,
-        rootBulletName: projectileSnapshot.rootBulletName,
-      });
+      this.plantMine(projectileSnapshot, explosionX, explosionY, terrain, player, enemies);
       this.projectile = null;
       return;
     }
@@ -287,6 +279,7 @@ export class ProjectileService {
         turnsUntilExpiry: 2,
         rootBulletName: projectileSnapshot.rootBulletName,
         grounded: false,
+        spawnMs: Date.now(),
       });
       this.lastImpactPos = { x: explosionX, y: explosionY };
       this.projectile = null;
@@ -1346,15 +1339,7 @@ export class ProjectileService {
 
     // Stick-on-terrain: plant mine instead of exploding
     if (child.bullet.modifiers?.some((m) => m.type === 'stick_on_terrain')) {
-      this.plantedMines.push({
-        x: child.x,
-        y: child.y,
-        batchId: child.batchId ?? 0,
-        health: 30,
-        owner: child.owner,
-        bullet: child.bullet,
-        rootBulletName: child.rootBulletName,
-      });
+      this.plantMine(child, child.x, child.y, terrain, player, enemies);
       if (child.body) physicsService.World.remove(physicsService.world, child.body);
       this.childProjectiles.splice(index, 1);
       return;
@@ -1445,6 +1430,54 @@ export class ProjectileService {
     }
   }
 
+  /** Distance at which an entity sets off a planted mine (body contact, or its active shield). */
+  private mineTriggerRadius(entity: Player | Enemy): number {
+    const shieldRadius =
+      (entity.vehicle?.shieldRadius ?? 0) > 0 && (entity.currentShieldHealth ?? 0) > 0
+        ? entity.vehicle!.shieldRadius!
+        : 0;
+    return Math.max(CONST.TANK_COLLISION_RADIUS + 20, shieldRadius);
+  }
+
+  /**
+   * Plant a sticky mine where a shell stopped. If it stopped in the air (e.g. it struck a monkey
+   * directly) it drops to the ground below. Entities already in range are ignored until they move
+   * away, so the mine stays visible until its owner's next turn instead of popping instantly.
+   */
+  private plantMine(
+    shell: Projectile,
+    x: number,
+    y: number,
+    terrain: number[][],
+    player: Player,
+    enemies: Enemy[],
+  ): void {
+    const terrainY = CONST.CANVAS_HEIGHT - CONST.TERRAIN_BASE_Y_OFFSET;
+    const ix = Math.floor(x);
+    const column = terrain[ix];
+    if (column) {
+      for (let ly = Math.max(0, Math.floor(y) - terrainY); ly < column.length; ly++) {
+        if (column[ly] === 1) {
+          y = Math.min(y, terrainY + ly);
+          break;
+        }
+      }
+    }
+    const ignoreUntilClear = [player, ...enemies].filter(
+      (e) => e.active && Math.hypot(e.x - x, e.y - y) < this.mineTriggerRadius(e),
+    );
+    this.plantedMines.push({
+      x,
+      y,
+      batchId: shell.batchId ?? 0,
+      health: 30,
+      owner: shell.owner,
+      bullet: shell.bullet,
+      rootBulletName: shell.rootBulletName,
+      ignoreUntilClear,
+    });
+  }
+
   /** Check each planted mine for entity proximity. On contact, detonate ALL touching mines and return the entity that triggered them. */
   checkPlantedMineContacts(
     player: Player,
@@ -1454,22 +1487,21 @@ export class ProjectileService {
     depthTerrain?: number[][],
   ): Player | Enemy | null {
     const entities: (Player | Enemy)[] = [player, ...enemies];
-    const contactRadius = CONST.TANK_COLLISION_RADIUS + 20;
     let contactedEntity: Player | Enemy | null = null;
     const triggeredMines: PlantedMine[] = [];
     for (let i = this.plantedMines.length - 1; i >= 0; i--) {
       const mine = this.plantedMines[i];
       for (const entity of entities) {
         if (!entity.active) continue;
-        const dx = entity.x - mine.x;
-        const dy = entity.y - mine.y;
-        const dist = Math.sqrt(dx * dx + dy * dy);
-        const shieldRadius =
-          (entity.vehicle?.shieldRadius ?? 0) > 0 && (entity.currentShieldHealth ?? 0) > 0
-            ? entity.vehicle!.shieldRadius!
-            : 0;
-        const triggerRadius = Math.max(contactRadius, shieldRadius);
-        if (dist < triggerRadius) {
+        const inRange =
+          Math.hypot(entity.x - mine.x, entity.y - mine.y) < this.mineTriggerRadius(entity);
+        const ignored = mine.ignoreUntilClear?.indexOf(entity) ?? -1;
+        if (ignored >= 0) {
+          // Was beside the mine when it landed: arm against it once it has moved away.
+          if (!inRange) mine.ignoreUntilClear!.splice(ignored, 1);
+          continue;
+        }
+        if (inRange) {
           triggeredMines.push(mine);
           this.plantedMines.splice(i, 1);
           contactedEntity = contactedEntity ?? entity;

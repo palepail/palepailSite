@@ -358,6 +358,8 @@ export interface PoisonZone {
   turnsUntilExpiry: number;
   rootBulletName: string;
   grounded: boolean;
+  /** ms timestamp of impact — drives the one-shot burst before the cloud settles into a loop. */
+  spawnMs?: number;
 }
 
 export interface PlantedMine {
@@ -371,6 +373,12 @@ export interface PlantedMine {
   vx?: number;
   vy?: number;
   hopFramesLeft?: number;
+  /**
+   * Entities already within trigger range when the mine landed. They don't set it off until
+   * they've moved out of range — otherwise a mine landing beside anyone (often the thrower)
+   * detonated the instant it was planted and was never seen.
+   */
+  ignoreUntilClear?: (Player | Enemy)[];
 }
 
 export interface Bullet {
