@@ -1121,12 +1121,25 @@ export class MonkeysGameService {
     this.panToEntity = nextEntity;
   }
 
+  /**
+   * Roll a new wind. Strength comes from weighted tiers so most turns have wind worth reading
+   * (the old r⁴ curve was nearly always ~0 with rare huge spikes). Direction can be anywhere —
+   * up and down included — since wind is capped at WIND_MAX_ACCEL_G of gravity: a full upward
+   * gale stretches shots ~40% instead of letting them float away.
+   */
   private rollWind(): void {
+    const between = (lo: number, hi: number) => lo + Math.random() * (hi - lo);
     const r = Math.random();
-    this.physicsService.windSpeed =
-      Math.random() < 0.02 ? 76 + Math.round(Math.random() * 4) : Math.round(Math.pow(r, 4) * 55);
-    const maxUpRad = (5 * Math.PI) / 180;
-    this.physicsService.windAngle = Math.random() * (Math.PI + 2 * maxUpRad) - maxUpRad;
+    const speed =
+      r < 0.25
+        ? between(0, 8) // calm
+        : r < 0.7
+          ? between(8, 30) // breeze
+          : r < 0.95
+            ? between(30, 55) // strong
+            : between(60, CONST.WIND_MAX_SPEED); // gale
+    this.physicsService.windSpeed = Math.round(speed);
+    this.physicsService.windAngle = Math.random() * Math.PI * 2;
     this.physicsService.clearTrajectoryCache();
   }
 

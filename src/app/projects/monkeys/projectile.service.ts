@@ -636,21 +636,8 @@ export class ProjectileService {
     const body = proj.body!;
     const terrainBaseY = CONST.CANVAS_HEIGHT - CONST.TERRAIN_BASE_Y_OFFSET;
 
-    // Apply wind force
-    physicsService.Body.applyForce(body, body.position, {
-      x:
-        (physicsService.windSpeed *
-          0.75 *
-          CONST.WIND_BULLET_FORCE_SCALE *
-          Math.cos(physicsService.windAngle)) /
-        proj.bullet.weight,
-      y:
-        (physicsService.windSpeed *
-          0.75 *
-          CONST.WIND_BULLET_FORCE_SCALE *
-          Math.sin(physicsService.windAngle)) /
-        proj.bullet.weight,
-    });
+    // Apply wind (shared formula with the trajectory preview)
+    physicsService.applyWindToProjectile(body, proj.bullet.weight);
 
     // Sync world-space position
     proj.x = body.position.x;
@@ -988,21 +975,8 @@ export class ProjectileService {
         continue;
       }
 
-      // Apply wind force (mirrors simulateTrajectory wind formula)
-      physicsService.Body.applyForce(child.body, child.body.position, {
-        x:
-          (physicsService.windSpeed *
-            0.75 *
-            CONST.WIND_BULLET_FORCE_SCALE *
-            Math.cos(physicsService.windAngle)) /
-          child.bullet.weight,
-        y:
-          (physicsService.windSpeed *
-            0.75 *
-            CONST.WIND_BULLET_FORCE_SCALE *
-            Math.sin(physicsService.windAngle)) /
-          child.bullet.weight,
-      });
+      // Apply wind (shared formula with the trajectory preview)
+      physicsService.applyWindToProjectile(child.body, child.bullet.weight);
 
       // Sync world-space position
       child.x = child.body.position.x;

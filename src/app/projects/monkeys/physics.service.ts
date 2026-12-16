@@ -54,6 +54,38 @@ export class PhysicsService {
     // between game-loop terrain checks, allowing projectiles to tunnel through terrain.
   }
 
+  /**
+   * Per-step wind acceleration (px/step²) for a projectile of the given weight. Applied straight
+   * to velocity so it doesn't depend on the body's mass — the old force-based version scaled with
+   * the tiny projectile mass, which made mid-range wind dominate every shot.
+   */
+  windAccel(
+    weight = 1,
+    windSpeed = this.windSpeed,
+    windAngle = this.windAngle,
+  ): { x: number; y: number } {
+    if (windSpeed <= 0) return { x: 0, y: 0 };
+    const gravityPerStep = CONST.GRAVITY_STRENGTH * 0.001 * (1000 / 60) ** 2;
+    const a =
+      ((Math.min(windSpeed, CONST.WIND_MAX_SPEED) / CONST.WIND_MAX_SPEED) *
+        CONST.WIND_MAX_ACCEL_G *
+        gravityPerStep) /
+      Math.max(0.1, weight);
+    return { x: a * Math.cos(windAngle), y: a * Math.sin(windAngle) };
+  }
+
+  /** Push a projectile body by one physics step's worth of wind. */
+  applyWindToProjectile(
+    body: any,
+    weight = 1,
+    windSpeed = this.windSpeed,
+    windAngle = this.windAngle,
+  ): void {
+    const a = this.windAccel(weight, windSpeed, windAngle);
+    if (a.x === 0 && a.y === 0) return;
+    this.Body.setVelocity(body, { x: body.velocity.x + a.x, y: body.velocity.y + a.y });
+  }
+
   stepPhysics(deltaMs: number): void {
     if (!this.engine) return;
     // Always step with the fixed 16.667 ms timestep Matter.js expects.
@@ -116,11 +148,8 @@ export class PhysicsService {
       // Record position
       positions.push({ x: prevX, y: prevY });
 
-      // Apply wind force (horizontal + vertical, capped at 75% effective strength)
-      this.Body.applyForce(projectile, projectile.position, {
-        x: (windSpeed * 0.75 * CONST.WIND_BULLET_FORCE_SCALE * Math.cos(windAngle)) / bullet.weight,
-        y: (windSpeed * 0.75 * CONST.WIND_BULLET_FORCE_SCALE * Math.sin(windAngle)) / bullet.weight,
-      });
+      // Apply wind (same formula as live projectiles, so previews and AI aim match)
+      this.applyWindToProjectile(projectile, bullet.weight, windSpeed, windAngle);
 
       // Update simulation
       this.Engine.update(tempEngine, 16.666); // ~60 FPS

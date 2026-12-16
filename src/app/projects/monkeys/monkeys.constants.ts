@@ -18,7 +18,14 @@ export const TERRAIN_WIDTH = 2400;
 export const TERRAIN_HEIGHT = 800;
 export const TERRAIN_STRIP_HEIGHT = 500;
 export const GRAVITY_STRENGTH = 2;
-export const WIND_BULLET_FORCE_SCALE = 0.0000024;
+/** Wind meter maximum (the HUD arrow is full at this speed). */
+export const WIND_MAX_SPEED = 80;
+/**
+ * Sideways acceleration on a weight-1 projectile at maximum wind, as a fraction of gravity.
+ * Wind scales linearly below that, so wind 40 = 15% of gravity. At 0.3, a 45° power-100 shot
+ * (~700 px range) drifts ~65 px at wind 25 and ~210 px at full wind; lobs drift ~2.5× more.
+ */
+export const WIND_MAX_ACCEL_G = 0.3;
 export const WIND_VEHICLE_FORCE_SCALE = 0.0003;
 export const WIND_CHANGE_CHANCE = 0.2;
 export const TERRAIN_BASE_Y_OFFSET = 380;
