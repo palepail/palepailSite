@@ -23,9 +23,9 @@ import {
   drawSparkles,
   ornamentColor,
 } from './holiday-art';
-import { MAX_TYPE, POTION_RADII, PotionWorld } from './physics';
+import { MAX_TYPE, ORNAMENT_RADII, OrnamentWorld } from './physics';
 
-/** A short expanding ring where two potions merged. */
+/** A short expanding ring where two ornaments merged. */
 interface MergeRing {
   x: number;
   y: number;
@@ -50,19 +50,19 @@ interface GameSettings {
 }
 
 @Component({
-  selector: 'app-potion-drop',
+  selector: 'app-ornament-drop',
   imports: [RouterLink, CommonModule, FormsModule],
-  templateUrl: './potion-drop.component.html',
+  templateUrl: './ornament-drop.component.html',
   changeDetection: ChangeDetectionStrategy.Eager,
-  styleUrl: './potion-drop.component.css',
+  styleUrl: './ornament-drop.component.css',
 })
-export class PotionDropComponent implements OnInit, OnDestroy {
+export class OrnamentDropComponent implements OnInit, OnDestroy {
   @ViewChild('gameCanvas', { static: true }) canvas!: ElementRef<HTMLCanvasElement>;
   @ViewChild('mobileInput') mobileInput!: ElementRef<HTMLInputElement>;
   private ctx!: CanvasRenderingContext2D;
 
   // Physics (see physics.ts)
-  private world!: PotionWorld;
+  private world!: OrnamentWorld;
   private rings: MergeRing[] = [];
   private readonly snow = new Snowfall(400, 500);
   private time = 0;
@@ -81,11 +81,11 @@ export class PotionDropComponent implements OnInit, OnDestroy {
   private readonly CANVAS_UI_HEIGHT = 100;
   private canvasScale = 1;
 
-  // Potion constants
-  private readonly POTION_RADII = POTION_RADII;
+  // Ornament constants
+  private readonly ORNAMENT_RADII = ORNAMENT_RADII;
   private readonly CONTAINER_WIDTH = 320;
   private readonly CONTAINER_TOP = 70;
-  /** Where dropped potions start, above the danger line. */
+  /** Where dropped ornaments start, above the danger line. */
   private readonly DROP_Y = 45;
 
   // Container positioning
@@ -94,8 +94,8 @@ export class PotionDropComponent implements OnInit, OnDestroy {
   }
 
   // Game state
-  nextPotionType = 0;
-  /** The potion after the next one, shown in the corner. */
+  nextOrnamentType = 0;
+  /** The ornament after the next one, shown in the corner. */
   private afterNextType = 0;
   score = 0;
   gameOver = false;
@@ -184,7 +184,7 @@ export class PotionDropComponent implements OnInit, OnDestroy {
     const isMobile = window.innerWidth <= 768;
     const scale = isMobile ? Math.min(window.innerWidth - 32, this.CANVAS_SIZE) / this.CANVAS_SIZE : 1;
     this.canvasScale = scale;
-    // Draw at the screen's real pixel density so potions stay sharp on high-resolution screens.
+    // Draw at the screen's real pixel density so ornaments stay sharp on high-resolution screens.
     const dpr = Math.min(window.devicePixelRatio || 1, 3);
     const width = this.CANVAS_SIZE * scale;
     const height = (this.CANVAS_SIZE + this.CANVAS_UI_HEIGHT) * scale;
@@ -198,7 +198,7 @@ export class PotionDropComponent implements OnInit, OnDestroy {
     this.ctx.setTransform(scale * dpr, 0, 0, scale * dpr, 0, 0);
 
     const left = (this.CANVAS_SIZE - this.CONTAINER_WIDTH) / 2;
-    this.world = new PotionWorld({
+    this.world = new OrnamentWorld({
       left,
       right: left + this.CONTAINER_WIDTH,
       top: this.CONTAINER_TOP,
@@ -224,7 +224,7 @@ export class PotionDropComponent implements OnInit, OnDestroy {
     });
 
     // Touch: put a finger down and drag to aim, lift to drop. Only touches that start during
-    // play drop a potion, so the tap on "Play" doesn't drop one too.
+    // play drop a ornament, so the tap on "Play" doesn't drop one too.
     const touchX = (touch: Touch) => (touch.clientX - canvas.getBoundingClientRect().left) / this.canvasScale;
     let aiming = false;
     canvas.addEventListener(
@@ -299,10 +299,10 @@ export class PotionDropComponent implements OnInit, OnDestroy {
       return;
     }
 
-    // Only potions that have settled above the danger line count, not ones still falling.
-    const potionAboveThreshold = this.world.overflowing();
+    // Only ornaments that have settled above the danger line count, not ones still falling.
+    const ornamentAboveThreshold = this.world.overflowing();
 
-    if (potionAboveThreshold) {
+    if (ornamentAboveThreshold) {
       // Start or continue the warning timer
       if (this.gameOverWarningStartTime === 0) {
         this.gameOverWarningStartTime = currentTime;
@@ -323,7 +323,7 @@ export class PotionDropComponent implements OnInit, OnDestroy {
         this.showingGameOverTimer = false;
       }
     } else {
-      // Reset warning timer if no potions are above threshold
+      // Reset warning timer if no ornaments are above threshold
       this.gameOverWarningStartTime = 0;
       this.showingGameOverTimer = false;
     }
@@ -360,13 +360,10 @@ export class PotionDropComponent implements OnInit, OnDestroy {
     ctx.fillStyle = '#ffffff';
     ctx.font = 'bold 34px Arial';
     ctx.textAlign = 'center';
-    ctx.fillText('Potion Drop', this.CANVAS_SIZE / 2, 78);
-    ctx.font = 'italic 18px Arial';
+    ctx.fillText('Ornament Drop', this.CANVAS_SIZE / 2, 84);
+    ctx.font = '16px Arial';
     ctx.fillStyle = '#ffd86b';
-    ctx.fillText('Holiday Edition', this.CANVAS_SIZE / 2, 104);
-    ctx.font = '15px Arial';
-    ctx.fillStyle = '#d9e6ff';
-    ctx.fillText('Drop ornaments and merge matching ones!', this.CANVAS_SIZE / 2, 130);
+    ctx.fillText('Drop ornaments and merge matching ones!', this.CANVAS_SIZE / 2, 118);
 
     this.drawButton('Play Game', this.MENU_PLAY_BUTTON.x, this.MENU_PLAY_BUTTON.y, this.MENU_PLAY_BUTTON.width, this.MENU_PLAY_BUTTON.height, '#4CAF50', '');
     this.drawButton(
@@ -383,7 +380,7 @@ export class PotionDropComponent implements OnInit, OnDestroy {
     drawSnowbank(ctx, this.CANVAS_SIZE, this.containerBottom, this.CANVAS_UI_HEIGHT);
     let x = 22;
     for (let type = 0; type < 7; type++) {
-      const r = POTION_RADII[type];
+      const r = ORNAMENT_RADII[type];
       drawOrnament(ctx, x + r, this.containerBottom - r + 6, r, type, Math.sin(this.time / 900 + type) * 0.15, 1);
       x += r * 2 + 6;
     }
@@ -394,33 +391,33 @@ export class PotionDropComponent implements OnInit, OnDestroy {
     // Draw the glass case
     this.drawCauldron();
 
-    // Draw potions
-    for (const potion of this.world.all()) {
-      const { position, angle, circleRadius } = potion.body;
-      drawOrnament(this.ctx, position.x, position.y, circleRadius ?? this.POTION_RADII[potion.type], potion.type, angle, 1);
+    // Draw ornaments
+    for (const ornament of this.world.all()) {
+      const { position, angle, circleRadius } = ornament.body;
+      drawOrnament(this.ctx, position.x, position.y, circleRadius ?? this.ORNAMENT_RADII[ornament.type], ornament.type, angle, 1);
     }
 
     // Sparkles where ornaments merged
     for (const ring of this.rings) drawSparkles(this.ctx, ring.x, ring.y, ring.color, ring.age / 450);
 
-    // The potion about to drop, with a guide line showing where it will fall
+    // The ornament about to drop, with a guide line showing where it will fall
     if (this.currentState === GameState.PLAYING) {
       const containerX = (this.CANVAS_SIZE - this.CONTAINER_WIDTH) / 2;
-      const potionRadius = this.POTION_RADII[this.nextPotionType];
+      const ornamentRadius = this.ORNAMENT_RADII[this.nextOrnamentType];
       const constrainedX = Math.max(
-        containerX + potionRadius,
-        Math.min(containerX + this.CONTAINER_WIDTH - potionRadius, this.mouseX),
+        containerX + ornamentRadius,
+        Math.min(containerX + this.CONTAINER_WIDTH - ornamentRadius, this.mouseX),
       );
       this.ctx.strokeStyle = 'rgba(255, 255, 255, 0.3)';
       this.ctx.lineWidth = 2;
       this.ctx.setLineDash([4, 6]);
       this.ctx.beginPath();
-      this.ctx.moveTo(constrainedX, this.DROP_Y + potionRadius);
+      this.ctx.moveTo(constrainedX, this.DROP_Y + ornamentRadius);
       this.ctx.lineTo(constrainedX, this.containerBottom);
       this.ctx.stroke();
       this.ctx.setLineDash([]);
       const ready = Date.now() - this.lastDropTime >= this.DROP_COOLDOWN;
-      drawOrnament(this.ctx, constrainedX, this.DROP_Y, potionRadius, this.nextPotionType, 0, ready ? 1 : 0.45);
+      drawOrnament(this.ctx, constrainedX, this.DROP_Y, ornamentRadius, this.nextOrnamentType, 0, ready ? 1 : 0.45);
     }
 
     // Draw game over warning timer
@@ -448,7 +445,7 @@ export class PotionDropComponent implements OnInit, OnDestroy {
 
     // The snowbank with the next ornament and the score
     drawSnowbank(this.ctx, this.CANVAS_SIZE, this.containerBottom + 4, this.CANVAS_UI_HEIGHT);
-    drawOrnament(this.ctx, 70, this.CANVAS_SIZE + 66, this.POTION_RADII[this.afterNextType] * 0.6, this.afterNextType, 0, 1);
+    drawOrnament(this.ctx, 70, this.CANVAS_SIZE + 66, this.ORNAMENT_RADII[this.afterNextType] * 0.6, this.afterNextType, 0, 1);
 
     this.ctx.fillStyle = '#1b3358';
     this.ctx.font = '16px Arial';
@@ -642,10 +639,10 @@ export class PotionDropComponent implements OnInit, OnDestroy {
     }
     this.lastDropTime = currentTime;
 
-    // Drop the next potion where the pointer is, and line up the one after.
-    this.world.drop(this.mouseX, this.DROP_Y, this.nextPotionType);
-    this.nextPotionType = this.afterNextType;
-    this.afterNextType = PotionWorld.randomDropType();
+    // Drop the next ornament where the pointer is, and line up the one after.
+    this.world.drop(this.mouseX, this.DROP_Y, this.nextOrnamentType);
+    this.nextOrnamentType = this.afterNextType;
+    this.afterNextType = OrnamentWorld.randomDropType();
   }
 
   private handleMenuClick(event: MouseEvent | TouchEvent) {
@@ -721,7 +718,7 @@ export class PotionDropComponent implements OnInit, OnDestroy {
 
   private startGame() {
     // Reset game state
-    this.nextPotionType = 0;
+    this.nextOrnamentType = 0;
     this.score = 0;
     this.gameOver = false;
     this.gameStartTime = Date.now();
@@ -731,7 +728,7 @@ export class PotionDropComponent implements OnInit, OnDestroy {
 
     this.world.clear();
     this.rings = [];
-    this.afterNextType = PotionWorld.randomDropType();
+    this.afterNextType = OrnamentWorld.randomDropType();
 
     this.currentState = GameState.PLAYING;
   }

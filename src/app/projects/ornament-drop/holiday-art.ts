@@ -1,8 +1,8 @@
-/** Holiday-themed drawing for Potion Drop: ornaments, a snowy night sky, and decorations. */
+/** Holiday-themed drawing for Ornament Drop: ornaments, a snowy night sky, and decorations. */
 
 type Pattern = 'plain' | 'glitter' | 'stripes' | 'snowflake' | 'band' | 'dots' | 'candy' | 'zigzag' | 'star';
 
-interface Ornament {
+interface OrnamentStyle {
   base: string;
   /** Colour for the pattern. */
   accent: string;
@@ -11,7 +11,7 @@ interface Ornament {
 }
 
 /** One ornament style per size, smallest to largest. */
-export const ORNAMENTS: Ornament[] = [
+export const ORNAMENTS: OrnamentStyle[] = [
   { base: '#d7263d', accent: '#ffffff', pattern: 'plain', cap: 'gold' },
   { base: '#e9b949', accent: '#fff6d6', pattern: 'glitter', cap: 'gold' },
   { base: '#1e8f4e', accent: '#ffffff', pattern: 'stripes', cap: 'silver' },
@@ -87,7 +87,7 @@ export function drawOrnament(
   ctx.restore();
 }
 
-function drawPattern(ctx: CanvasRenderingContext2D, style: Ornament, r: number, type: number): void {
+function drawPattern(ctx: CanvasRenderingContext2D, style: OrnamentStyle, r: number, type: number): void {
   ctx.fillStyle = style.accent;
   ctx.strokeStyle = style.accent;
   switch (style.pattern) {

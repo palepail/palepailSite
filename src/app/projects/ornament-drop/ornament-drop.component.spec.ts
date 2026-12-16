@@ -1,20 +1,20 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 
-import { PotionDropComponent } from './potion-drop.component';
+import { OrnamentDropComponent } from './ornament-drop.component';
 
-describe('PotionDropComponent', () => {
-  let component: PotionDropComponent;
-  let fixture: ComponentFixture<PotionDropComponent>;
+describe('OrnamentDropComponent', () => {
+  let component: OrnamentDropComponent;
+  let fixture: ComponentFixture<OrnamentDropComponent>;
 
   beforeEach(async () => {
     await TestBed.configureTestingModule({
-      imports: [PotionDropComponent],
+      imports: [OrnamentDropComponent],
       providers: [provideRouter([])],
     })
     .compileComponents();
 
-    fixture = TestBed.createComponent(PotionDropComponent);
+    fixture = TestBed.createComponent(OrnamentDropComponent);
     component = fixture.componentInstance;
     fixture.detectChanges();
   });

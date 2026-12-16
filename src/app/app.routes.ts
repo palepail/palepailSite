@@ -22,10 +22,12 @@ export const routes: Routes = [
     loadComponent: () =>
       import('./projects/number-crunch/number-crunch').then((m) => m.NumberCrunch),
   },
+  // Ornament Drop used to be called Potion Drop; keep old links working.
+  { path: 'projects/interactable/potion-drop', redirectTo: 'projects/interactable/ornament-drop' },
   {
-    path: 'projects/interactable/potion-drop',
+    path: 'projects/interactable/ornament-drop',
     loadComponent: () =>
-      import('./projects/potion-drop/potion-drop.component').then((m) => m.PotionDropComponent),
+      import('./projects/ornament-drop/ornament-drop.component').then((m) => m.OrnamentDropComponent),
   },
   {
     path: 'projects/interactable/monkeys',

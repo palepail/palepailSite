@@ -14,11 +14,11 @@
           "status": [{ "name": "Completed" }]
         },
         {
-          "title": "Potion Drop",
-          "description": "A Suika-style physics puzzle, holiday edition: drop ornaments and merge matching ones into bigger ones",
-          "technologies": ["JavaScript", "HTML5", "CSS3"],
-          "image": "/resources/images/projects/potionDrop/potionDrop.png",
-          "link": "/projects/interactable/potion-drop",
+          "title": "Ornament Drop",
+          "description": "A Suika-style physics puzzle: drop ornaments and merge matching ones into bigger ones",
+          "technologies": ["Angular", "TypeScript", "Matter.js", "Canvas"],
+          "image": "/resources/images/projects/ornamentDrop/ornamentDrop.png",
+          "link": "/projects/interactable/ornament-drop",
           "status": [{ "name": "In Development" }]
         },
         {
