@@ -1,3 +1,4 @@
+import { fitGameScale, isGameScreen } from '../game-screen';
 import {
   Component,
   OnInit,
@@ -179,10 +180,16 @@ export class OrnamentDropComponent implements OnInit, OnDestroy {
     return this.setupCanvas();
   }
 
-  private setupCanvas(): boolean {
+  /** Sizes the canvas for the screen (sharp on high-density screens). Safe to call again on resize. */
+  private sizeCanvas(): boolean {
     const canvas = this.canvas.nativeElement;
     const isMobile = window.innerWidth <= 768;
-    const scale = isMobile ? Math.min(window.innerWidth - 32, this.CANVAS_SIZE) / this.CANVAS_SIZE : 1;
+    // Full-screen on a phone: fit the whole case on screen (with room for the button under it).
+    const scale = isGameScreen()
+      ? fitGameScale(this.CANVAS_SIZE, this.CANVAS_SIZE + this.CANVAS_UI_HEIGHT, 56)
+      : isMobile
+        ? Math.min(window.innerWidth - 32, this.CANVAS_SIZE) / this.CANVAS_SIZE
+        : 1;
     this.canvasScale = scale;
     // Draw at the screen's real pixel density so ornaments stay sharp on high-resolution screens.
     const dpr = Math.min(window.devicePixelRatio || 1, 3);
@@ -196,6 +203,19 @@ export class OrnamentDropComponent implements OnInit, OnDestroy {
     if (!ctx) return false;
     this.ctx = ctx;
     this.ctx.setTransform(scale * dpr, 0, 0, scale * dpr, 0, 0);
+
+    return true;
+  }
+
+  /** Rotating a phone or resizing the window re-fits the canvas without restarting the game. */
+  @HostListener('window:resize')
+  onResize(): void {
+    if (this.ctx) this.sizeCanvas();
+  }
+
+  private setupCanvas(): boolean {
+    const canvas = this.canvas.nativeElement;
+    if (!this.sizeCanvas()) return false;
 
     const left = (this.CANVAS_SIZE - this.CONTAINER_WIDTH) / 2;
     this.world = new OrnamentWorld({

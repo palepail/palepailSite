@@ -1,3 +1,4 @@
+import { fitGameScale, isGameScreen, isLandscapeGameScreen } from '../game-screen';
 import {
   Component,
   OnInit,
@@ -277,7 +278,11 @@ export class MonkeysComponent implements OnInit, OnDestroy, AfterViewInit {
   private updateCanvasScale() {
     const container = this.canvas.nativeElement.parentElement;
     if (container) {
-      const maxWidth = Math.min(window.innerWidth - CONST.CANVAS_PADDING, CONST.CANVAS_WIDTH);
+      // Full-screen on a phone: as big as fits (the touch pad sits beside or under it).
+      const maxWidth = isGameScreen()
+        ? CONST.CANVAS_WIDTH *
+          fitGameScale(CONST.CANVAS_WIDTH, CONST.CANVAS_HEIGHT, 0, isLandscapeGameScreen() ? 240 : 0)
+        : Math.min(window.innerWidth - CONST.CANVAS_PADDING, CONST.CANVAS_WIDTH);
       this.canvasScale = maxWidth / CONST.CANVAS_WIDTH;
       this.canvas.nativeElement.style.width = `${maxWidth}px`;
       this.canvas.nativeElement.style.height = `${CONST.CANVAS_HEIGHT * this.canvasScale}px`;
@@ -722,6 +727,39 @@ export class MonkeysComponent implements OnInit, OnDestroy, AfterViewInit {
   @HostListener('window:resize')
   onResize() {
     this.updateCanvasScale();
+  }
+
+  // --- Touch pad (full-screen on phones) -------------------------------------------------------
+
+  readonly movePad = [
+    { key: 'ArrowLeft', text: '◀', label: 'Move left' },
+    { key: 'ArrowRight', text: '▶', label: 'Move right' },
+    { key: 'S', text: 'Skip', label: 'Skip turn' },
+    { key: 'Escape', text: 'Pause', label: 'Pause' },
+  ];
+  readonly aimPad = [
+    { key: 'ArrowUp', text: '▲', label: 'Aim up' },
+    { key: 'ArrowDown', text: '▼', label: 'Aim down' },
+    { key: ' ', text: 'Fire', label: 'Hold to charge, release to fire' },
+  ];
+  private readonly padHeld = new Set<string>();
+
+  /** A pad button acts like holding its key down: Fire charges while held and shoots on release. */
+  padPress(key: string, event: PointerEvent): void {
+    event.preventDefault();
+    (event.currentTarget as Element | null)?.setPointerCapture?.(event.pointerId);
+    if (this.padHeld.has(key)) return;
+    this.padHeld.add(key);
+    this.onKeyDown(this.padKey(key));
+  }
+
+  padRelease(key: string): void {
+    if (!this.padHeld.delete(key)) return;
+    this.onKeyUp(this.padKey(key));
+  }
+
+  private padKey(key: string): KeyboardEvent {
+    return { key, preventDefault: () => undefined } as KeyboardEvent;
   }
 
   private getCanvasCoords(event: MouseEvent): { x: number; y: number } {

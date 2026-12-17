@@ -25,6 +25,11 @@
         </ul>
     </nav>
 
+    <!-- Exit from a full-screen game (only shown on phones, see styles.css) -->
+    @if (gameMode()) {
+        <a class="game-exit" routerLink="/projects" aria-label="Back to projects" title="Back to projects">✕</a>
+    }
+
     <!-- Main Content Area -->
     <main class="main-content">
         <router-outlet></router-outlet>

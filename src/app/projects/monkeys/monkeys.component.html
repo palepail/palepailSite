@@ -7,6 +7,41 @@
   <div class="game-area">
     <canvas #gameCanvas class="game-canvas" tabindex="0"></canvas>
 
+    <!-- Touch controls: only shown when the game runs full-screen on a phone (styles.css). -->
+    <div class="touch-pad" aria-label="Touch controls">
+      <div class="pad-group pad-move">
+        @for (b of movePad; track b.key) {
+          <button
+            type="button"
+            [attr.aria-label]="b.label"
+            (pointerdown)="padPress(b.key, $event)"
+            (pointerup)="padRelease(b.key)"
+            (pointercancel)="padRelease(b.key)"
+            (lostpointercapture)="padRelease(b.key)"
+            (contextmenu)="$event.preventDefault()"
+          >
+            {{ b.text }}
+          </button>
+        }
+      </div>
+      <div class="pad-group pad-aim">
+        @for (b of aimPad; track b.key) {
+          <button
+            type="button"
+            [class.pad-fire]="b.key === ' '"
+            [attr.aria-label]="b.label"
+            (pointerdown)="padPress(b.key, $event)"
+            (pointerup)="padRelease(b.key)"
+            (pointercancel)="padRelease(b.key)"
+            (lostpointercapture)="padRelease(b.key)"
+            (contextmenu)="$event.preventDefault()"
+          >
+            {{ b.text }}
+          </button>
+        }
+      </div>
+    </div>
+
     <div class="game-controls">
       <div class="control-group">
         <h3>Controls</h3>

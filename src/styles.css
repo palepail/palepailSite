@@ -686,3 +686,321 @@ body.number-crunch-active .main-content {
   color: #383d41;
   border: 1px solid #d6d8db;
 }
+
+/* ─── Game mode ─────────────────────────────────────────────────────────────────────────────
+ * On phones, interactable pages (routes with data.game; App adds body.game-mode) take over the
+ * whole screen like an app: no sidebar, menu button, page titles or instructions, no page
+ * scrolling, and a small ✕ in the corner to get back to Projects. Desktop is unchanged.
+ * Keep this media query in sync with GAME_SCREEN_QUERY in app/projects/game-screen.ts.
+ */
+.game-exit {
+  display: none;
+}
+
+@media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
+  html:has(body.game-mode),
+  body.game-mode {
+    height: 100%;
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+
+  body.game-mode {
+    background: #120c1c;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body.game-mode .mobile-menu-toggle,
+  body.game-mode .sidebar,
+  body.game-mode .sidebar-overlay {
+    display: none !important;
+  }
+
+  body.game-mode .main-content {
+    margin: 0 !important;
+    padding: 0 !important;
+    width: 100vw !important;
+    max-width: 100vw !important;
+    height: 100dvh;
+    overflow: hidden;
+  }
+
+  body.game-mode .game-exit {
+    display: grid;
+    place-items: center;
+    position: fixed;
+    top: calc(env(safe-area-inset-top, 0px) + 8px);
+    left: calc(env(safe-area-inset-left, 0px) + 8px);
+    z-index: 2000;
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    background: rgba(10, 8, 20, 0.55);
+    color: #fff;
+    font-size: 18px;
+    line-height: 1;
+    text-decoration: none;
+    backdrop-filter: blur(4px);
+    border: 1px solid rgba(255, 255, 255, 0.25);
+  }
+
+  /* Page titles, descriptions, instructions and back links: the game is the whole page. */
+  body.game-mode app-number-crunch :is(h1, .game-description, .game-info, .back-button),
+  body.game-mode app-ornament-drop :is(h1, .game-description, .game-info, .back-button),
+  body.game-mode app-tmonkeys :is(.game-header, .game-controls),
+  body.game-mode app-potion-crawl :is(.crawl-header, app-crawl-guide, .back-button),
+  body.game-mode app-minecraft-map :is(.map-header, .player-list) {
+    display: none !important;
+  }
+
+  /* Canvas games (Number Crunch, Ornament Drop): centre the board in the screen. */
+  body.game-mode :is(app-number-crunch, app-ornament-drop) :is(.game-container, .game-area) {
+    margin: 0 !important;
+    padding: 0 !important;
+    max-width: none !important;
+    width: 100vw;
+    height: 100dvh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  body.game-mode :is(app-number-crunch, app-ornament-drop) .game-board {
+    margin: 0 !important;
+    padding: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    width: 100vw !important;
+    max-width: 100vw !important;
+    height: 100dvh;
+    justify-content: center !important;
+  }
+
+  body.game-mode :is(app-number-crunch, app-ornament-drop) .game-canvas {
+    margin: 0 !important;
+    border-radius: 0 !important;
+    /* The components size the canvas to fit; don't let older mobile rules stretch it. */
+    width: auto !important;
+    max-width: 100vw !important;
+    max-height: 100dvh !important;
+  }
+
+  /* Monkeys: the canvas fills the screen, with a touch pad over it (see MonkeysComponent). */
+  body.game-mode app-tmonkeys :is(.game-container, .game-area) {
+    margin: 0 !important;
+    padding: 0 !important;
+    max-width: none !important;
+    width: 100vw;
+    height: 100dvh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #000;
+  }
+
+  body.game-mode app-tmonkeys .game-canvas {
+    border: none !important;
+    border-radius: 0 !important;
+  }
+
+  /* Potion Crawl: the arena is the screen. */
+  body.game-mode app-potion-crawl .crawl {
+    margin: 0 !important;
+    padding: 0 !important;
+    max-width: none !important;
+  }
+
+  body.game-mode app-potion-crawl .crawl-layout {
+    display: block !important;
+  }
+
+  body.game-mode app-potion-crawl .arena {
+    border-radius: 0 !important;
+    border: none !important;
+    width: 100vw;
+    height: 100dvh;
+    padding: calc(env(safe-area-inset-top, 0px) + 0.4rem) 0.4rem calc(env(safe-area-inset-bottom, 0px) + 0.4rem) !important;
+    overflow-y: auto;
+    box-sizing: border-box;
+  }
+
+  /* Leave room for the ✕ in the top-left corner. */
+  body.game-mode app-potion-crawl .topbar {
+    padding-left: 44px;
+  }
+
+  /* A compact HUD: each row on one line, name shortened to the portrait. */
+  body.game-mode app-potion-crawl .player-row {
+    flex-wrap: nowrap !important;
+    gap: 0.4rem;
+    font-size: 0.85rem;
+  }
+
+  body.game-mode app-potion-crawl .who {
+    max-width: 5.5rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  body.game-mode app-potion-crawl .player-hp,
+  body.game-mode app-potion-crawl .bar.mana {
+    flex: 1 1 auto;
+    min-width: 4rem;
+  }
+
+  body.game-mode app-potion-crawl .relics {
+    min-height: 0;
+  }
+
+  /* Keep the board small enough that the enemies above and your HUD below stay on screen. */
+  body.game-mode app-potion-crawl .stage {
+    width: min(100%, calc(100dvh - 320px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)));
+    min-width: 240px;
+    margin: 0.25rem auto;
+  }
+
+  /* Minecraft map: the viewer fills the screen. */
+  body.game-mode app-minecraft-map :is(.map-page, .map-layout, .map-frame) {
+    margin: 0 !important;
+    padding: 0 !important;
+    max-width: none !important;
+    border-radius: 0 !important;
+    width: 100vw;
+    height: 100dvh;
+    display: block;
+  }
+
+  body.game-mode app-minecraft-map :is(.map-viewer, .map-overlay) {
+    width: 100% !important;
+    height: 100% !important;
+    border-radius: 0 !important;
+  }
+}
+
+/* Monkeys touch pad: hidden except full-screen on a phone. */
+app-tmonkeys .touch-pad {
+  display: none;
+}
+
+@media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
+  body.game-mode app-tmonkeys .game-area {
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  body.game-mode app-tmonkeys .touch-pad {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    width: 100%;
+    padding: 0 12px calc(env(safe-area-inset-bottom, 0px) + 12px);
+    box-sizing: border-box;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+  }
+
+  body.game-mode app-tmonkeys .pad-group {
+    display: grid;
+    grid-template-columns: repeat(2, 64px);
+    gap: 10px;
+  }
+
+  body.game-mode app-tmonkeys .touch-pad button {
+    height: 56px;
+    border-radius: 14px;
+    border: 1px solid rgba(255, 255, 255, 0.35);
+    background: rgba(30, 22, 48, 0.72);
+    color: #fff;
+    font-size: 20px;
+    font-weight: 700;
+    touch-action: none;
+  }
+
+  body.game-mode app-tmonkeys .touch-pad button:active {
+    background: rgba(255, 196, 70, 0.85);
+    color: #2a1a00;
+  }
+
+  body.game-mode app-tmonkeys .pad-move button:nth-child(n + 3) {
+    height: 40px;
+    font-size: 15px;
+  }
+
+  body.game-mode app-tmonkeys .touch-pad .pad-fire {
+    grid-column: span 2;
+    height: 64px;
+    background: rgba(214, 64, 40, 0.85);
+    font-size: 22px;
+  }
+}
+
+/* Phone held sideways: the canvas fills the height and the pad splits to the side margins. */
+@media (pointer: coarse) and (max-height: 500px) and (orientation: landscape) {
+  body.game-mode app-tmonkeys .touch-pad {
+    position: fixed;
+    inset: 0;
+    align-items: center;
+    padding: 0 calc(env(safe-area-inset-right, 0px) + 8px) 0 calc(env(safe-area-inset-left, 0px) + 8px);
+    pointer-events: none;
+  }
+
+  body.game-mode app-tmonkeys .pad-group {
+    pointer-events: auto;
+    grid-template-columns: repeat(2, 48px);
+    gap: 6px;
+  }
+
+  body.game-mode app-tmonkeys .touch-pad button {
+    height: 46px;
+    font-size: 17px;
+    background: rgba(30, 22, 48, 0.6);
+  }
+
+  body.game-mode app-tmonkeys .touch-pad .pad-fire {
+    height: 56px;
+  }
+}
+
+/* Potion Crawl held sideways: the board on the right at full height, everything else on the left. */
+@media (pointer: coarse) and (max-height: 500px) and (orientation: landscape) {
+  body.game-mode app-potion-crawl .arena {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    column-gap: 0.6rem;
+    overflow: hidden;
+    padding-right: calc(env(safe-area-inset-right, 0px) + 0.4rem) !important;
+  }
+
+  body.game-mode app-potion-crawl .field {
+    display: contents;
+  }
+
+  body.game-mode app-potion-crawl .topbar {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  body.game-mode app-potion-crawl .enemies {
+    grid-column: 1;
+    grid-row: 2;
+    align-self: start;
+    max-height: 100%;
+    overflow-y: auto;
+  }
+
+  body.game-mode app-potion-crawl .player-slot {
+    grid-column: 1;
+    grid-row: 3;
+  }
+
+  body.game-mode app-potion-crawl .stage {
+    grid-column: 2;
+    grid-row: 1 / span 3;
+    height: calc(100dvh - 0.8rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+    width: auto;
+    margin: 0;
+  }
+}

@@ -1,3 +1,4 @@
+import { fitGameScale, isGameScreen } from '../game-screen';
 import {
   Component,
   OnInit,
@@ -1786,9 +1787,32 @@ export class NumberCrunch implements OnInit, OnDestroy {
     }
   }
 
+  /** Screen point to board coordinates, from the canvas's actual size and position on screen. */
+  private toBoard(clientX: number, clientY: number): { x: number; y: number } {
+    const rect = this.canvas.nativeElement.getBoundingClientRect();
+    return {
+      x: (clientX - rect.left) * (this.CANVAS_SIZE / Math.max(1, rect.width)),
+      y: (clientY - rect.top) * ((this.CANVAS_SIZE + this.CANVAS_UI_HEIGHT) / Math.max(1, rect.height)),
+    };
+  }
+
   private setupCanvas() {
     const canvas = this.canvas.nativeElement;
 
+    // Full-screen on a phone: fit the whole board on screen (leaving room for the button under it).
+    if (isGameScreen()) {
+      const scale = fitGameScale(this.CANVAS_SIZE, this.CANVAS_SIZE + this.CANVAS_UI_HEIGHT, 56);
+      this.canvasScale = scale;
+      canvas.width = Math.round(this.CANVAS_SIZE * scale);
+      canvas.height = Math.round((this.CANVAS_SIZE + this.CANVAS_UI_HEIGHT) * scale);
+      canvas.style.width = `${canvas.width}px`;
+      canvas.style.height = `${canvas.height}px`;
+      this.ctx = canvas.getContext('2d')!;
+      this.ctx.scale(scale, scale);
+      return;
+    }
+    canvas.style.width = '';
+    canvas.style.height = '';
     // Check if we're on mobile and adjust canvas size accordingly
     const isMobile = window.innerWidth <= 768;
     if (isMobile) {
@@ -4402,10 +4426,8 @@ export class NumberCrunch implements OnInit, OnDestroy {
 
   @HostListener('mousedown', ['$event'])
   onMouseDown(event: MouseEvent) {
-    const rect = this.canvas.nativeElement.getBoundingClientRect();
-    // Adjust click coordinates for canvas scaling
-    const x = (event.clientX - rect.left) / this.canvasScale;
-    const y = (event.clientY - rect.top) / this.canvasScale;
+    // Map from where the canvas really is on screen to board coordinates.
+    const { x, y } = this.toBoard(event.clientX, event.clientY);
 
     switch (this.currentState) {
       case GameState.MENU:
@@ -4733,17 +4755,7 @@ export class NumberCrunch implements OnInit, OnDestroy {
     if (event.touches.length === 0) return;
 
     const touch = event.touches[0];
-    const rect = this.canvas.nativeElement.getBoundingClientRect();
-
-    // On mobile, use viewport width for more accurate calculation
-    const isMobile = window.innerWidth <= 768;
-    const displayWidth = isMobile ? window.innerWidth : rect.width;
-    const displayHeight = rect.height;
-
-    // Map touch coordinates directly to logical canvas coordinates
-    const x = (touch.clientX - rect.left) * (this.CANVAS_SIZE / displayWidth);
-    const y =
-      (touch.clientY - rect.top) * ((this.CANVAS_SIZE + this.CANVAS_UI_HEIGHT) / displayHeight);
+    const { x, y } = this.toBoard(touch.clientX, touch.clientY);
 
     // Only prevent default if touch is on the canvas (not on buttons)
     if (
@@ -4788,17 +4800,7 @@ export class NumberCrunch implements OnInit, OnDestroy {
     if (event.touches.length === 0) return;
 
     const touch = event.touches[0];
-    const rect = this.canvas.nativeElement.getBoundingClientRect();
-
-    // On mobile, use viewport width for more accurate calculation
-    const isMobile = window.innerWidth <= 768;
-    const displayWidth = isMobile ? window.innerWidth : rect.width;
-    const displayHeight = rect.height;
-
-    // Map touch coordinates directly to logical canvas coordinates
-    const x = (touch.clientX - rect.left) * (this.CANVAS_SIZE / displayWidth);
-    const y =
-      (touch.clientY - rect.top) * ((this.CANVAS_SIZE + this.CANVAS_UI_HEIGHT) / displayHeight);
+    const { x, y } = this.toBoard(touch.clientX, touch.clientY);
 
     // Only prevent default if touch is on the canvas
     if (
