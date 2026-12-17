@@ -1,9 +1,11 @@
+import { CrawlIconComponent } from './crawl-icon.component';
 import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
 import { Reward, describeReward } from '../game/run';
 
 /** After a won fight: the gold found, and a choice of one more reward. */
 @Component({
   selector: 'app-crawl-reward',
+  imports: [CrawlIconComponent],
   changeDetection: ChangeDetectionStrategy.Eager,
   styleUrls: ['./screens.css'],
   styles: `
@@ -33,7 +35,7 @@ import { Reward, describeReward } from '../game/run';
     <div class="rewards">
       @for (reward of rewards(); track $index) {
         <button type="button" class="card" (click)="chosen.emit(reward)">
-          <span class="card-icon" aria-hidden="true">{{ info(reward).icon }}</span>
+          <span class="card-icon" aria-hidden="true"><crawl-icon [art]="info(reward).art" [emoji]="info(reward).icon" /></span>
           <span class="card-name">{{ info(reward).name }}</span>
           <span class="card-text">{{ info(reward).text }}</span>
         </button>

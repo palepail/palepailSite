@@ -1,3 +1,5 @@
+import { CrawlIconComponent } from './crawl-icon.component';
+import { artUrl } from '../game/art';
 import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
 import { AreaMap, MapNode, NodeType, reachable } from '../game/map';
 
@@ -25,6 +27,7 @@ const HEIGHT = 500;
 /** The area map: pick the next room along the paths, up toward the boss. */
 @Component({
   selector: 'app-crawl-map',
+  imports: [CrawlIconComponent],
   changeDetection: ChangeDetectionStrategy.Eager,
   styleUrls: ['./screens.css', './map-view.component.css'],
   template: `
@@ -56,13 +59,23 @@ const HEIGHT = 500;
         >
           <title>{{ node.label }}</title>
           <circle [attr.r]="node.type === 'boss' ? 32 : 25" />
-          <text [attr.font-size]="node.type === 'boss' ? 30 : 23">{{ node.icon }}</text>
+          @if (node.art; as href) {
+            <image
+              [attr.href]="href"
+              [attr.x]="node.type === 'boss' ? -26 : -20"
+              [attr.y]="node.type === 'boss' ? -26 : -20"
+              [attr.width]="node.type === 'boss' ? 52 : 40"
+              [attr.height]="node.type === 'boss' ? 52 : 40"
+            />
+          } @else {
+            <text [attr.font-size]="node.type === 'boss' ? 30 : 23">{{ node.icon }}</text>
+          }
         </g>
       }
     </svg>
     <ul class="legend">
       @for (entry of legend; track entry.type) {
-        <li><span aria-hidden="true">{{ entry.icon }}</span> {{ entry.label }}</li>
+        <li><span aria-hidden="true"><crawl-icon [art]="'map/' + entry.type" [emoji]="entry.icon" /></span> {{ entry.label }}</li>
       }
     </ul>
   `,
@@ -102,6 +115,7 @@ export class MapViewComponent {
         id: node.id,
         type: node.type,
         icon: ICONS[node.type],
+        art: artUrl(`map/${node.type}`),
         x: point.x,
         y: point.y,
         available: available.has(node.id),

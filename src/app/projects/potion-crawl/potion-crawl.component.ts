@@ -58,6 +58,7 @@ import { GuideComponent } from './screens/guide.component';
 import { MapViewComponent } from './screens/map-view.component';
 import { RestComponent } from './screens/rest.component';
 import { RewardComponent } from './screens/reward.component';
+import { CrawlIconComponent } from './screens/crawl-icon.component';
 import { ShopComponent } from './screens/shop.component';
 
 type Phase = 'title' | 'select' | 'map' | 'battle' | 'reward' | 'event' | 'shop' | 'rest' | 'over' | 'victory';
@@ -81,6 +82,7 @@ const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
   selector: 'app-potion-crawl',
   imports: [
     RouterLink,
+    CrawlIconComponent,
     CharacterSelectComponent,
     MapViewComponent,
     ShopComponent,

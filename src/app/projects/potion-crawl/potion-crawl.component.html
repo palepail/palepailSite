@@ -55,7 +55,7 @@
               [title]="enemy.hp > 0 ? 'Target ' + enemy.name : enemy.name + ' (defeated)'"
               (click)="setTarget(enemy)"
             >
-              <span class="enemy-icon" aria-hidden="true">{{ enemy.icon }}</span>
+              <span class="enemy-icon" aria-hidden="true"><crawl-icon [art]="'enemies/' + enemy.key" [emoji]="enemy.icon" /></span>
               <span class="enemy-name">
                 @if (enemy.rank !== 'normal') {
                   <span class="rank">{{ enemy.rank === 'boss' ? 'Boss' : 'Elite' }}</span>
@@ -262,7 +262,7 @@
             @case ('victory') {
               <div class="overlay">
                 <div class="panel">
-                  <div class="scene-icon" aria-hidden="true">🏆</div>
+                  <div class="scene-icon" aria-hidden="true"><crawl-icon art="scenes/victory" emoji="🏆" /></div>
                   <h2>The great work is complete!</h2>
                   <p>
                     {{ character()?.name }} conquered all three areas in {{ view()?.turns }} turns.
@@ -282,7 +282,7 @@
           <div class="player">
             <div class="player-row">
               <span class="who" [title]="character()?.title ?? ''"
-                >{{ character()?.icon }} {{ character()?.name }}</span
+                ><crawl-icon [art]="'characters/' + character()?.kind" [emoji]="character()?.icon ?? ''" /> {{ character()?.name }}</span
               >
               <span
                 class="bar hp player-hp"
@@ -329,7 +329,7 @@
             </div>
             @if (relicTip(); as tip) {
               <div class="relic-tip" role="status">
-                <strong>{{ tip.icon }} {{ tip.name }}</strong> {{ tip.description }}
+                <strong><crawl-icon [art]="'relics/' + tip.id" [emoji]="tip.icon" /> {{ tip.name }}</strong> {{ tip.description }}
               </div>
             }
             <ul class="relics" aria-label="Relics">
@@ -348,7 +348,7 @@
                     (click)="pressRelic(relic)"
                     (contextmenu)="$event.preventDefault(); pressRelic(relic, true)"
                   >
-                    {{ relic.icon }}
+                    <crawl-icon [art]="'relics/' + relic.id" [emoji]="relic.icon" />
                     @if ((relicCounts()[relic.id] ?? 1) > 1) {
                       <span
                         style="position: absolute; right: -4px; bottom: -4px; font-size: 11px; font-weight: 700; line-height: 1; padding: 2px 4px; border-radius: 8px; background: #2a1d3f; color: #ffd76a"

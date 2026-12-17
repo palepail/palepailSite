@@ -1,3 +1,4 @@
+import { CrawlIconComponent } from './crawl-icon.component';
 import { NgTemplateOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, OnDestroy, output, signal } from '@angular/core';
 import { PotionKind } from '../game/board';
@@ -12,15 +13,15 @@ const LONG_PRESS_MS = 450;
  */
 @Component({
   selector: 'app-crawl-character-select',
-  imports: [NgTemplateOutlet],
+  imports: [CrawlIconComponent, NgTemplateOutlet],
   changeDetection: ChangeDetectionStrategy.Eager,
   styleUrls: ['./screens.css', './character-select.component.css'],
   template: `
     <ng-template #info let-c>
       <div class="info">
-        <span class="info-name"><span aria-hidden="true">{{ c.icon }}</span> {{ c.name }}</span>
+        <span class="info-name"><span aria-hidden="true"><crawl-icon [art]="'characters/' + c.kind" [emoji]="c.icon" /></span> {{ c.name }}</span>
         <span class="info-title">
-          <span [style.color]="color(c.kind)">{{ icon(c.kind) }} {{ c.title }}</span>
+          <span [style.color]="color(c.kind)"><crawl-icon [art]="'potions/' + c.kind" [emoji]="icon(c.kind)" /> {{ c.title }}</span>
           · <span class="hp">❤ {{ c.hp }} HP</span>
         </span>
         <ul>
@@ -63,7 +64,7 @@ const LONG_PRESS_MS = 450;
               (contextmenu)="$event.preventDefault(); openDetails(c.kind)"
               (click)="choose(c.kind)"
             >
-              <span class="card-icon" aria-hidden="true">{{ c.icon }}</span>
+              <span class="card-icon" aria-hidden="true"><crawl-icon [art]="'characters/' + c.kind" [emoji]="c.icon" /></span>
               <span class="card-name">{{ c.name }}</span>
               <span class="pick-title" [style.color]="color(c.kind)">{{ c.title }}</span>
             </button>

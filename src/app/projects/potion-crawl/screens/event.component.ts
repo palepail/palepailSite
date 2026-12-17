@@ -1,3 +1,4 @@
+import { CrawlIconComponent } from './crawl-icon.component';
 import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
 import { GameEvent } from '../game/content';
 import { EventOutcome } from '../game/run';
@@ -5,10 +6,11 @@ import { EventOutcome } from '../game/run';
 /** A random encounter: a short scene and a choice. */
 @Component({
   selector: 'app-crawl-event',
+  imports: [CrawlIconComponent],
   changeDetection: ChangeDetectionStrategy.Eager,
   styleUrls: ['./screens.css', './event.component.css'],
   template: `
-    <div class="scene-icon" aria-hidden="true">{{ event().icon }}</div>
+    <div class="scene-icon" aria-hidden="true"><crawl-icon [art]="'events/' + event().id" [emoji]="event().icon" /></div>
     <h2>{{ event().title }}</h2>
     <p>{{ event().text }}</p>
     @if (outcome(); as result) {

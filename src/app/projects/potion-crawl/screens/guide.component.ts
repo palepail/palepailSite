@@ -1,3 +1,4 @@
+import { CrawlIconComponent } from './crawl-icon.component';
 import { ChangeDetectionStrategy, Component, input } from '@angular/core';
 import { POTION_KINDS } from '../game/board';
 import { Character, POTIONS } from '../game/content';
@@ -5,6 +6,7 @@ import { Character, POTIONS } from '../game/content';
 /** The side panel: what each potion does, the rules, and the battle log. */
 @Component({
   selector: 'app-crawl-guide',
+  imports: [CrawlIconComponent],
   changeDetection: ChangeDetectionStrategy.Eager,
   styleUrl: './guide.component.css',
   template: `
@@ -14,7 +16,7 @@ import { Character, POTIONS } from '../game/content';
         <li>
           <span class="swatch" [style.background]="potion.color" aria-hidden="true"></span>
           <span>
-            <strong>{{ potion.icon }} {{ potion.name }}</strong>
+            <strong><crawl-icon [art]="'potions/' + potion.kind" [emoji]="potion.icon" /> {{ potion.name }}</strong>
             <span class="shape">{{ potion.shape }}</span><br />
             {{ potion.effect }}
           </span>

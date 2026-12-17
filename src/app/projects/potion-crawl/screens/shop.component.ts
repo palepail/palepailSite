@@ -1,9 +1,11 @@
+import { CrawlIconComponent } from './crawl-icon.component';
 import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
 import { ShopItem, describeReward } from '../game/run';
 
 /** A travelling merchant's wares. */
 @Component({
   selector: 'app-crawl-shop',
+  imports: [CrawlIconComponent],
   changeDetection: ChangeDetectionStrategy.Eager,
   styleUrls: ['./screens.css', './shop.component.css'],
   template: `
@@ -18,7 +20,7 @@ import { ShopItem, describeReward } from '../game/run';
           [disabled]="item.sold || item.price > gold()"
           (click)="buy.emit(item)"
         >
-          <span class="card-icon" aria-hidden="true">{{ info(item).icon }}</span>
+          <span class="card-icon" aria-hidden="true"><crawl-icon [art]="info(item).art" [emoji]="info(item).icon" /></span>
           <span class="card-name">{{ info(item).name }}</span>
           <span class="card-text">{{ info(item).text }}</span>
           <span class="price">{{ item.sold ? 'Sold' : '🪙 ' + item.price }}</span>

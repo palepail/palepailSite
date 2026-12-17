@@ -926,23 +926,28 @@ export function resolveEvent(state: RunState, eventId: string, choice: number, r
 }
 
 /** How a reward is shown on cards and shelves. */
-export function describeReward(reward: Reward): { icon: string; name: string; text: string } {
+export function describeReward(reward: Reward): { icon: string; art: string; name: string; text: string } {
   switch (reward.type) {
     case 'relic': {
       const relic = RELICS[reward.relic];
-      return { icon: relic.icon, name: relic.name, text: relic.description };
+      return { icon: relic.icon, art: `relics/${relic.id}`, name: relic.name, text: relic.description };
     }
     case 'heal':
-      return { icon: '💗', name: 'Healing draught', text: `Heal ${reward.amount} HP.` };
+      return { icon: '💗', art: 'rewards/heal', name: 'Healing draught', text: `Heal ${reward.amount} HP.` };
     case 'vitality':
-      return { icon: '❤️', name: 'Vitality tonic', text: `+${reward.amount} max HP.` };
+      return { icon: '❤️', art: 'rewards/vitality', name: 'Vitality tonic', text: `+${reward.amount} max HP.` };
     case 'gold':
-      return { icon: '🪙', name: 'Coin purse', text: `${reward.amount} gold.` };
+      return { icon: '🪙', art: 'rewards/gold', name: 'Coin purse', text: `${reward.amount} gold.` };
     case 'charge':
-      return { icon: '⚡', name: 'Charged Crystal', text: 'Start your next fight with your ability ready.' };
+      return { icon: '⚡', art: 'rewards/charge', name: 'Charged Crystal', text: 'Start your next fight with your ability ready.' };
     case 'barrier':
-      return { icon: '🫧', name: 'Barrier Flask', text: `Start your next fight with +${reward.amount} shield.` };
+      return { icon: '🫧', art: 'rewards/barrier', name: 'Barrier Flask', text: `Start your next fight with +${reward.amount} shield.` };
     case 'focus':
-      return { icon: '🎯', name: 'Focus Rune', text: `Your ability needs ${reward.amount} less charge for the rest of the run.` };
+      return {
+        icon: '🎯',
+        art: 'rewards/focus',
+        name: 'Focus Rune',
+        text: `Your ability needs ${reward.amount} less charge for the rest of the run.`,
+      };
   }
 }
