@@ -24,7 +24,7 @@ export const POTIONS: Record<PotionKind, PotionInfo> = {
   venom: { kind: 'venom', name: 'Venom', icon: '🐍', shape: 'Cone flask', color: '#7fdc4a', effect: 'Poisons your target 1 each: it loses that much HP per turn, 1 less each time.' },
   arcane: { kind: 'arcane', name: 'Arcane', icon: '🔮', shape: 'Teardrop', color: '#b18cff', effect: '2 damage each, and charges your special ability.' },
   heal: { kind: 'heal', name: 'Healing', icon: '💗', shape: 'Heart bottle', color: '#ff7ab8', effect: 'Heals you 2 each.' },
-  ward: { kind: 'ward', name: 'Ward', icon: '🛡️', shape: 'Crystal', color: '#aeb7c4', effect: '2 shield each. Shield blocks enemy damage, fades by a fifth each turn, and can’t go above your max HP.' },
+  ward: { kind: 'ward', name: 'Ward', icon: '🛡️', shape: 'Crystal', color: '#e9b949', effect: '2 shield each. Shield blocks enemy damage, fades by a fifth each turn, and can’t go above your max HP.' },
 };
 
 // --- Characters --------------------------------------------------------------------------------

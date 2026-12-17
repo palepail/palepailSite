@@ -6,6 +6,8 @@ import { Effects } from './effects';
 /** Spacing between cells, in scene units. */
 const S = 1;
 const TILE_Z = 0.45;
+/** Potions are drawn a little smaller than their cell so neighbours never touch. */
+const POTION_SCALE = 0.86;
 
 interface PotionObject {
   root: THREE.Group;
@@ -79,7 +81,6 @@ export class BoardRenderer {
   // Shared resources, created once.
   private readonly geometries: Record<TileKind, THREE.BufferGeometry[]>;
   private readonly liquids: Record<TileKind, THREE.Material>;
-  private readonly glass: THREE.MeshPhysicalMaterial;
   private readonly cork: THREE.MeshStandardMaterial;
   private readonly corkGeometry = new THREE.CylinderGeometry(0.1, 0.085, 0.11, 16);
   private readonly glowTexture: THREE.Texture;
@@ -119,26 +120,37 @@ export class BoardRenderer {
     this.cursorRing = this.makeRing(0x9fd8ff, 0.6);
     this.hintRing = this.makeRing(0xffd47a, 0.9);
 
-    this.glass = new THREE.MeshPhysicalMaterial({
-      color: 0xffffff,
-      transparent: true,
-      opacity: 0.3,
-      roughness: 0.05,
-      clearcoat: 1,
-      depthWrite: false,
-    });
     this.cork = new THREE.MeshStandardMaterial({ color: 0x9a6a3c, roughness: 0.9 });
     this.glowTexture = this.makeGlowTexture();
     this.geometries = this.makeGeometries();
-    // A faint inner glow, enough to read the colours without washing them out.
+    // Each potion is one solid, glossy bottle: a clear coat gives the glassy shine without the
+    // see-through shell, whose second outline read as double vision. A faint inner glow keeps
+    // the colours bright without washing them out.
     const liquid = (color: string) =>
-      new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.1, roughness: 0.3 });
+      new THREE.MeshPhysicalMaterial({
+        color,
+        emissive: color,
+        emissiveIntensity: 0.1,
+        roughness: 0.32,
+        clearcoat: 0.9,
+        clearcoatRoughness: 0.12,
+      });
     this.liquids = {
       fire: liquid(POTIONS.fire.color),
       frost: liquid(POTIONS.frost.color),
       venom: liquid(POTIONS.venom.color),
       heal: liquid(POTIONS.heal.color),
-      ward: liquid(POTIONS.ward.color),
+      // Ward is a cut gem: flat facets so it reads as crystal rather than a pale blur.
+      ward: new THREE.MeshPhysicalMaterial({
+        color: POTIONS.ward.color,
+        emissive: POTIONS.ward.color,
+        emissiveIntensity: 0.22,
+        roughness: 0.25,
+        metalness: 0.25,
+        clearcoat: 1,
+        clearcoatRoughness: 0.08,
+        flatShading: true,
+      }),
       arcane: liquid(POTIONS.arcane.color),
       sludge: new THREE.MeshStandardMaterial({ color: 0x4b5638, roughness: 1, flatShading: true }),
     };
@@ -152,12 +164,12 @@ export class BoardRenderer {
         blending: THREE.AdditiveBlending,
       });
     this.glows = {
-      fire: glow(POTIONS.fire.color, 0.16),
-      frost: glow(POTIONS.frost.color, 0.16),
-      venom: glow(POTIONS.venom.color, 0.16),
-      heal: glow(POTIONS.heal.color, 0.16),
-      ward: glow(POTIONS.ward.color, 0.16),
-      arcane: glow(POTIONS.arcane.color, 0.16),
+      fire: glow(POTIONS.fire.color, 0.1),
+      frost: glow(POTIONS.frost.color, 0.1),
+      venom: glow(POTIONS.venom.color, 0.1),
+      heal: glow(POTIONS.heal.color, 0.1),
+      ward: glow(POTIONS.ward.color, 0.1),
+      arcane: glow(POTIONS.arcane.color, 0.1),
       sludge: glow('#20281a', 0.3),
     };
 
@@ -339,7 +351,6 @@ export class BoardRenderer {
     Object.values(this.liquids).forEach((m) => materials.add(m));
     Object.values(this.glows).forEach((m) => materials.add(m));
     [this.corkGeometry, this.ringGeometry, this.sparkGeometry].forEach((g) => geometries.add(g));
-    materials.add(this.glass);
     materials.add(this.cork);
     geometries.forEach((g) => g.dispose());
     materials.forEach((m) => {
@@ -405,19 +416,14 @@ export class BoardRenderer {
     const body = new THREE.Group();
     root.add(body);
     for (const geometry of this.geometries[tile.kind]) {
-      const liquid = new THREE.Mesh(geometry, this.liquids[tile.kind]);
-      if (tile.kind !== 'sludge') {
-        liquid.scale.setScalar(0.82);
-        liquid.position.y = -0.04;
-        const shell = new THREE.Mesh(geometry, this.glass);
-        shell.renderOrder = 1;
-        body.add(shell);
-      }
-      body.add(liquid);
+      const bottle = new THREE.Mesh(geometry, this.liquids[tile.kind]);
+      bottle.scale.setScalar(POTION_SCALE);
+      body.add(bottle);
     }
     if (tile.kind !== 'sludge') {
       const cork = new THREE.Mesh(this.corkGeometry, this.cork);
-      cork.position.y = 0.45;
+      cork.scale.setScalar(POTION_SCALE);
+      cork.position.y = 0.45 * POTION_SCALE;
       body.add(cork);
     }
     const glow = new THREE.Sprite(this.glows[tile.kind]);
