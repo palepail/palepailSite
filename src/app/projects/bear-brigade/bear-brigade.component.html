@@ -1,0 +1,119 @@
+<div class="bb-page">
+  <header class="bb-header">
+    <h1>Bear Brigade 🐻</h1>
+    <p>
+      Lead a squad of honey-blasting bears through hordes of woodland critters. Steer through the
+      best gates to grow your brigade, crack honey pots for power-ups, and topple the boss at the
+      end of each level.
+    </p>
+  </header>
+
+  <div class="bb-stage">
+    <div class="bb-frame">
+      <canvas
+        #canvas
+        class="bb-canvas"
+        tabindex="0"
+        aria-label="Bear Brigade. Drag, move the mouse, or use the arrow keys to steer your squad."
+        (pointerdown)="onPointerDown($event)"
+        (pointermove)="onPointerMove($event)"
+        (pointerup)="onPointerUp($event)"
+        (pointercancel)="onPointerUp($event)"
+        (contextmenu)="$event.preventDefault()"
+      ></canvas>
+
+      @if (screen() === 'playing') {
+        <button type="button" class="bb-pause" aria-label="Pause" (click)="togglePause()">❚❚</button>
+      }
+
+      @switch (screen()) {
+        @case ('menu') {
+          <div class="bb-overlay">
+            <div class="bb-panel">
+              <h2 class="bb-title">Bear Brigade</h2>
+              <p class="bb-sub">Hold the forest path!</p>
+              <div class="bb-level">
+                <button type="button" class="bb-small" aria-label="Previous level" [disabled]="save().level <= 1" (click)="pickLevel(-1)">◀</button>
+                <span>Level {{ save().level }}</span>
+                <button type="button" class="bb-small" aria-label="Next level" [disabled]="save().level >= save().best" (click)="pickLevel(1)">▶</button>
+              </div>
+              <button type="button" class="bb-play" (click)="play()">Play</button>
+
+              <h3>Upgrades <span class="bb-coins">🪙 {{ save().coins }}</span></h3>
+              <ul class="bb-upgrades">
+                @for (u of upgradeList; track u.key) {
+                  <li>
+                    <span class="bb-up-icon" aria-hidden="true">{{ u.icon }}</span>
+                    <span class="bb-up-text">
+                      <strong>{{ u.name }}</strong>
+                      <small>{{ u.description }} · level {{ save().upgrades[u.key] }}</small>
+                    </span>
+                    <button
+                      type="button"
+                      class="bb-buy"
+                      [disabled]="maxed(u.key) || save().coins < cost(u.key)"
+                      (click)="buy(u.key)"
+                    >
+                      {{ maxed(u.key) ? 'Max' : '🪙 ' + cost(u.key) }}
+                    </button>
+                  </li>
+                }
+              </ul>
+            </div>
+          </div>
+        }
+        @case ('paused') {
+          <div class="bb-overlay">
+            <div class="bb-panel">
+              <h2 class="bb-title">Paused</h2>
+              <button type="button" class="bb-play" (click)="togglePause()">Resume</button>
+              <button type="button" class="bb-link" (click)="toMenu()">Quit to menu</button>
+            </div>
+          </div>
+        }
+        @case ('won') {
+          <div class="bb-overlay">
+            <div class="bb-panel">
+              <h2 class="bb-title">Level {{ result()?.level }} cleared!</h2>
+              <p class="bb-sub">{{ result()?.kills }} critters routed · 🪙 {{ result()?.coins }} earned</p>
+              <button type="button" class="bb-play" (click)="play()">Level {{ save().level }} ▶</button>
+              <button type="button" class="bb-link" (click)="toMenu()">Upgrades</button>
+            </div>
+          </div>
+        }
+        @case ('lost') {
+          <div class="bb-overlay">
+            <div class="bb-panel">
+              <h2 class="bb-title">The brigade fell</h2>
+              <p class="bb-sub">{{ result()?.kills }} critters routed · 🪙 {{ result()?.coins }} kept</p>
+              <button type="button" class="bb-play" (click)="play()">Try again</button>
+              <button type="button" class="bb-link" (click)="toMenu()">Upgrades</button>
+            </div>
+          </div>
+        }
+      }
+    </div>
+
+    <aside class="bb-help">
+      <h3>How to play</h3>
+      <ul>
+        <li><strong>Steer:</strong> drag on a touch screen, move the mouse, or use ← → / A D.</li>
+        <li><strong>Gates:</strong> pass through a side to apply it. Blue helps, red hurts; shoot a ⬆ gate to raise its number.</li>
+        <li><strong>Honey pots:</strong> break them open for bears, damage, fire rate or a spread shot.</li>
+        <li><strong>Critters</strong> that reach your squad knock bears out. Big ones knock out more.</li>
+        <li><strong>Bosses</strong> call in reinforcements. Bring them down before they reach you.</li>
+        <li><strong>Pause:</strong> Esc or P.</li>
+      </ul>
+      <h3>The critters</h3>
+      <ul class="bb-critters">
+        @for (c of critters; track c.key) {
+          <li><span aria-hidden="true">{{ c.icon }}</span> {{ c.name }} <small>· from level {{ c.from }}</small></li>
+        }
+      </ul>
+    </aside>
+  </div>
+
+  <div class="bb-back">
+    <a routerLink="/arcade" class="back-link">← Back to Arcade</a>
+  </div>
+</div>

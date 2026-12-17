@@ -38,6 +38,14 @@
           "status": [{ "name": "In Development" }]
         },
         {
+          "title": "Bear Brigade",
+          "description": "Lead a squad of honey-blasting bears through hordes of woodland critters: pick gates to grow your brigade, crack honey pots and topple the boss",
+          "technologies": ["Angular", "TypeScript", "Canvas"],
+          "image": "/resources/images/projects/bearBrigade/preview.png",
+          "link": "/arcade/bear-brigade",
+          "status": [{ "name": "In Development" }]
+        },
+        {
           "title": "Minecraft World Map",
           "description": "Interactive 3D map of the known world on our Minecraft Bedrock server",
           "technologies": ["Angular", "BlueMap", "Chunker", "Firebase"],

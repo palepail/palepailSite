@@ -750,8 +750,25 @@ body.number-crunch-active .main-content {
   body.game-mode app-ornament-drop :is(h1, .game-description, .game-info, .back-button),
   body.game-mode app-tmonkeys :is(.game-header, .game-controls),
   body.game-mode app-potion-crawl :is(.crawl-header, app-crawl-guide, .back-button),
-  body.game-mode app-minecraft-map :is(.map-header, .player-list) {
+  body.game-mode app-minecraft-map :is(.map-header, .player-list),
+  body.game-mode app-bear-brigade :is(.bb-header, .bb-help, .bb-back) {
     display: none !important;
+  }
+
+  /* Bear Brigade: the canvas sizes itself to fit; just centre it with no frame. */
+  body.game-mode app-bear-brigade :is(.bb-page, .bb-stage) {
+    margin: 0 !important;
+    width: 100vw;
+    height: 100dvh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #24401f;
+  }
+
+  body.game-mode app-bear-brigade .bb-frame {
+    border-radius: 0;
+    box-shadow: none;
   }
 
   /* Canvas games (Number Crunch, Ornament Drop): centre the board in the screen. */

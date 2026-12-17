@@ -1,0 +1,223 @@
+.bb-page {
+  max-width: 980px;
+  margin: 0 auto;
+  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+
+.bb-header {
+  text-align: center;
+  margin-bottom: 1rem;
+}
+
+.bb-header h1 {
+  margin: 0 0 0.4rem;
+  font-size: 2.4rem;
+  color: #3d4e63;
+}
+
+.bb-header p {
+  margin: 0 auto;
+  max-width: 40rem;
+  color: #5a6c7d;
+}
+
+.bb-stage {
+  display: flex;
+  gap: 1.5rem;
+  justify-content: center;
+  align-items: flex-start;
+  flex-wrap: wrap;
+}
+
+.bb-frame {
+  position: relative;
+  border-radius: 14px;
+  overflow: hidden;
+  box-shadow: 0 10px 30px rgba(20, 30, 10, 0.35);
+  line-height: 0;
+}
+
+.bb-canvas {
+  display: block;
+  touch-action: none;
+  outline: none;
+  cursor: crosshair;
+}
+
+.bb-pause {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  background: rgba(20, 12, 4, 0.55);
+  color: #fff;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.bb-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  overflow-y: auto;
+  padding: 1rem;
+  background: rgba(16, 24, 10, 0.55);
+  backdrop-filter: blur(2px);
+  line-height: 1.4;
+}
+
+.bb-panel {
+  margin: auto;
+  width: 100%;
+  max-width: 300px;
+  padding: 1.2rem;
+  border-radius: 16px;
+  background: linear-gradient(180deg, #5a3a1c, #3b2511);
+  border: 2px solid #c98b3e;
+  color: #fff4dc;
+  text-align: center;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+}
+
+.bb-title {
+  margin: 0 0 0.2rem;
+  font-size: 1.6rem;
+  color: #ffd25e;
+}
+
+.bb-sub {
+  margin: 0 0 0.8rem;
+  color: #f1d9ae;
+  font-size: 0.9rem;
+}
+
+.bb-level {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.8rem;
+  margin-bottom: 0.8rem;
+  font-weight: 800;
+}
+
+.bb-small,
+.bb-buy {
+  border: none;
+  border-radius: 8px;
+  padding: 0.3rem 0.6rem;
+  background: #7a5228;
+  color: #fff4dc;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.bb-small:disabled,
+.bb-buy:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.bb-play {
+  display: block;
+  width: 100%;
+  padding: 0.7rem;
+  border: none;
+  border-radius: 12px;
+  background: linear-gradient(180deg, #ffd25e, #f0a02a);
+  color: #3b2004;
+  font: inherit;
+  font-size: 1.15rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.bb-link {
+  margin-top: 0.6rem;
+  border: none;
+  background: none;
+  color: #ffd25e;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.bb-panel h3 {
+  margin: 1.1rem 0 0.5rem;
+  display: flex;
+  justify-content: space-between;
+  font-size: 1rem;
+}
+
+.bb-coins {
+  color: #ffe08a;
+}
+
+.bb-upgrades {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.45rem;
+  text-align: left;
+}
+
+.bb-upgrades li {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.4rem 0.5rem;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.22);
+}
+
+.bb-up-icon {
+  font-size: 1.4rem;
+}
+
+.bb-up-text {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  font-size: 0.85rem;
+}
+
+.bb-up-text small {
+  color: #e8cfa2;
+}
+
+.bb-help {
+  max-width: 300px;
+  padding: 1rem 1.2rem;
+  border-radius: 14px;
+  background: #fff;
+  color: #3d4e63;
+  box-shadow: 0 4px 15px rgba(0, 0, 0, 0.08);
+  font-size: 0.92rem;
+}
+
+.bb-help h3 {
+  margin: 0 0 0.4rem;
+}
+
+.bb-help ul {
+  margin: 0 0 1rem;
+  padding-left: 1.1rem;
+}
+
+.bb-critters {
+  list-style: none;
+  padding: 0 !important;
+}
+
+.bb-critters small {
+  color: #8a96a3;
+}
+
+.bb-back {
+  text-align: center;
+  margin-top: 1.5rem;
+}

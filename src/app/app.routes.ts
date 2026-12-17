@@ -55,6 +55,12 @@ export const routes: Routes = [
       import('./projects/potion-crawl/potion-crawl.component').then((m) => m.PotionCrawlComponent),
   },
   {
+    path: 'arcade/bear-brigade',
+    data: GAME,
+    loadComponent: () =>
+      import('./projects/bear-brigade/bear-brigade.component').then((m) => m.BearBrigadeComponent),
+  },
+  {
     path: 'arcade/minecraft-map',
     data: GAME,
     loadComponent: () =>
