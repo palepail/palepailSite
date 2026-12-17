@@ -10,6 +10,7 @@
   <div class="crawl-layout">
     <section
       class="arena"
+      [style.background]="area().theme.arena"
       [class.hurt]="hurt()"
       aria-label="Game"
       (pointerdown)="onActivity()"

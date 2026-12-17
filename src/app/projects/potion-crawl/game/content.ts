@@ -134,9 +134,30 @@ export interface EnemyTemplate {
   jester?: boolean;
 }
 
+/** How an area looks: the arena behind the board, the board itself, and the light on it. */
+export interface AreaTheme {
+  /** CSS background for the arena around the board. */
+  arena: string;
+  board: {
+    /** Gradient behind the cells, top to bottom. */
+    top: string;
+    bottom: string;
+    /** The two alternating cell colours (checkerboard). */
+    cellA: string;
+    cellB: string;
+    /** Line drawn around each cell, if any. */
+    cellEdge?: string;
+    frame: string;
+    /** Decoration drawn over the board surface. */
+    pattern: 'stone' | 'water' | 'gilded';
+  };
+  light: { sky: number; ground: number; rim: number };
+}
+
 export interface Area {
   name: string;
   description: string;
+  theme: AreaTheme;
   enemies: EnemyTemplate[];
   elites: EnemyTemplate[];
   /** One of these guards the end of the area. */
@@ -148,6 +169,23 @@ export const AREAS: Area[] = [
   {
     name: 'The Cellar',
     description: 'Damp shelves of forgotten brews, and the vermin that drink them.',
+    // Candlelit stone and old wooden shelving.
+    theme: {
+      arena:
+        'radial-gradient(ellipse at 50% -10%, rgba(255, 170, 80, 0.28) 0%, transparent 55%),' +
+        'repeating-linear-gradient(180deg, transparent 0 86px, rgba(60, 34, 16, 0.85) 86px 98px, rgba(20, 10, 4, 0.6) 98px 102px),' +
+        'linear-gradient(180deg, #3a2a1f 0%, #221710 100%)',
+      board: {
+        top: '#5a4a3d',
+        bottom: '#3a2e25',
+        cellA: 'rgba(0, 0, 0, 0.22)',
+        cellB: 'rgba(255, 235, 200, 0.06)',
+        cellEdge: 'rgba(20, 12, 6, 0.55)',
+        frame: '#8a5a2b',
+        pattern: 'stone',
+      },
+      light: { sky: 0xffe2b8, ground: 0x3a2414, rim: 0xff9a40 },
+    },
     enemies: [
       { key: 'bat', name: 'Cave Bat', icon: '🦇', hp: 16, attack: 3, interval: 1, weak: ['arcane'], resist: ['venom'] },
       { key: 'slime', name: 'Bog Slime', icon: '🟢', hp: 26, attack: 4, interval: 2, weak: ['fire'], resist: ['venom'] },
@@ -165,6 +203,22 @@ export const AREAS: Area[] = [
   {
     name: 'The Flooded Crypt',
     description: 'Cracked vials leak into still water. Something stirs beneath.',
+    // Cold slate, green-blue water and tarnished bronze.
+    theme: {
+      arena:
+        'radial-gradient(ellipse at 50% 120%, rgba(60, 200, 190, 0.35) 0%, transparent 60%),' +
+        'repeating-radial-gradient(ellipse at 50% 115%, transparent 0 22px, rgba(140, 230, 220, 0.07) 22px 25px),' +
+        'linear-gradient(180deg, #102a33 0%, #0a1a22 60%, #0b2a2c 100%)',
+      board: {
+        top: '#17323a',
+        bottom: '#0d2027',
+        cellA: 'rgba(0, 10, 20, 0.28)',
+        cellB: 'rgba(150, 240, 230, 0.06)',
+        frame: '#4f8f7a',
+        pattern: 'water',
+      },
+      light: { sky: 0xbff3ff, ground: 0x0c2a30, rim: 0x40e0c8 },
+    },
     enemies: [
       { key: 'imp', name: 'Ember Imp', icon: '👺', hp: 24, attack: 7, interval: 3, weak: ['frost'], resist: ['fire'] },
       { key: 'spider', name: 'Vial Spider', icon: '🕷️', hp: 24, attack: 4, interval: 2, web: 2, weak: ['fire'], resist: ['venom'] },
@@ -186,6 +240,23 @@ export const AREAS: Area[] = [
   {
     name: "The Alchemist's Sanctum",
     description: 'The heart of the laboratory, where the great work went wrong.',
+    // Dark marble, gold inlay and arcane light.
+    theme: {
+      arena:
+        'radial-gradient(circle at 50% 45%, transparent 0 38%, rgba(255, 200, 90, 0.16) 38.4% 39%, transparent 39.4% 46%, rgba(255, 200, 90, 0.1) 46.3% 46.8%, transparent 47.2%),' +
+        'radial-gradient(ellipse at 50% 0%, rgba(190, 120, 255, 0.35) 0%, transparent 60%),' +
+        'linear-gradient(180deg, #2a1640 0%, #160b24 100%)',
+      board: {
+        top: '#2e2238',
+        bottom: '#1a1222',
+        cellA: 'rgba(0, 0, 0, 0.3)',
+        cellB: 'rgba(255, 220, 150, 0.05)',
+        cellEdge: 'rgba(230, 180, 90, 0.35)',
+        frame: '#e6b85a',
+        pattern: 'gilded',
+      },
+      light: { sky: 0xf1dcff, ground: 0x2a1240, rim: 0xffc860 },
+    },
     enemies: [
       { key: 'mercury', name: 'Quicksilver', icon: '🪩', hp: 30, attack: 6, interval: 2, weak: ['frost'], resist: ['arcane'] },
       { key: 'homunculus', name: 'Homunculus', icon: '🧟', hp: 34, attack: 8, interval: 3, weak: ['arcane'], resist: ['venom'] },

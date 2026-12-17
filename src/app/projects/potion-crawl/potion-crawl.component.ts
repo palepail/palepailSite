@@ -423,6 +423,7 @@ export class PotionCrawlComponent implements AfterViewInit, OnDestroy {
     this.board = new Board(BOARD_SIZE, BOARD_SIZE, this.rng, dropWeights(run), boardRules(run));
     this.inkSpots = [];
     this.renderer?.setInk([]);
+    this.renderer?.setTheme(AREAS[run.area].theme);
     this.phase.set('battle');
     this.refresh();
     const enemies = run.enemies;

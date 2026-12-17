@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { Board, Cell, Special, Step, Tile, TileKind } from './board';
-import { POTIONS } from './content';
+import { AreaTheme, POTIONS } from './content';
 import { Effects } from './effects';
 
 /** Spacing between cells, in scene units. */
@@ -49,6 +49,14 @@ export class BoardRenderer {
   /** The potion pulsing as a hint, if any. */
   private hintId: number | null = null;
   private backdrop?: THREE.Mesh;
+  private readonly hemiLight = new THREE.HemisphereLight(0xcfe3ff, 0x2a1840, 1.6);
+  private readonly rimLight = new THREE.PointLight(0xffb070, 30, 20);
+  /** The current area's look; the default is the original violet board. */
+  private theme: AreaTheme = {
+    arena: '',
+    board: { top: '#3a2c55', bottom: '#211833', cellA: 'rgba(0,0,0,0.18)', cellB: 'rgba(255,255,255,0.05)', frame: 'rgba(255, 214, 140, 0.55)', pattern: 'gilded' },
+    light: { sky: 0xcfe3ff, ground: 0x2a1840, rim: 0xffb070 },
+  };
   private readonly effects: Effects;
 
   private readonly objects = new Map<number, PotionObject>();
@@ -89,13 +97,12 @@ export class BoardRenderer {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.speed = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 0.5 : 1;
 
-    this.scene.add(new THREE.HemisphereLight(0xcfe3ff, 0x2a1840, 1.6));
+    this.scene.add(this.hemiLight);
     const key = new THREE.DirectionalLight(0xffffff, 2.2);
     key.position.set(3, 6, 8);
     this.scene.add(key);
-    const rim = new THREE.PointLight(0xffb070, 30, 20);
-    rim.position.set(-5, -4, 4);
-    this.scene.add(rim);
+    this.rimLight.position.set(-5, -4, 4);
+    this.scene.add(this.rimLight);
 
     this.boardGroup.rotation.x = -0.32;
     this.boardGroup.add(this.tileGroup, this.fxGroup);
@@ -479,6 +486,15 @@ export class BoardRenderer {
     object.body.add(decoration);
   }
 
+  /** Switches to an area's look: board surface, frame and lighting. Takes effect immediately. */
+  setTheme(theme: AreaTheme): void {
+    this.theme = theme;
+    this.hemiLight.color.setHex(theme.light.sky);
+    this.hemiLight.groundColor.setHex(theme.light.ground);
+    this.rimLight.color.setHex(theme.light.rim);
+    if (this.backdrop) this.makeBackdrop();
+  }
+
   private makeBackdrop(): void {
     if (this.backdrop) {
       this.boardGroup.remove(this.backdrop);
@@ -487,38 +503,153 @@ export class BoardRenderer {
       material.map?.dispose();
       material.dispose();
     }
+    const look = this.theme.board;
     const px = 96;
     const pad = 0.35;
     const canvas = document.createElement('canvas');
     canvas.width = Math.round((this.cols + pad * 2) * px);
     canvas.height = Math.round((this.rows + pad * 2) * px);
     const ctx = canvas.getContext('2d')!;
-    const gradient = ctx.createLinearGradient(0, 0, 0, canvas.height);
-    gradient.addColorStop(0, '#3a2c55');
-    gradient.addColorStop(1, '#211833');
+    const w = canvas.width;
+    const h = canvas.height;
+    let seed = 1234;
+    const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+
+    const gradient = ctx.createLinearGradient(0, 0, 0, h);
+    gradient.addColorStop(0, look.top);
+    gradient.addColorStop(1, look.bottom);
     ctx.fillStyle = gradient;
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillRect(0, 0, w, h);
+
+    // The surface: rough stone, rippling water, or veined marble.
+    if (look.pattern === 'stone') {
+      for (let i = 0; i < 1400; i++) {
+        ctx.fillStyle = rand() < 0.5 ? 'rgba(0,0,0,0.12)' : 'rgba(255,240,220,0.05)';
+        ctx.fillRect(rand() * w, rand() * h, 2 + rand() * 3, 2 + rand() * 3);
+      }
+      ctx.strokeStyle = 'rgba(15, 8, 3, 0.35)';
+      ctx.lineWidth = 3;
+      const brick = px * 0.5;
+      for (let y = 0, row = 0; y < h; y += brick, row++) {
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(w, y);
+        for (let x = (row % 2) * px * 0.5; x < w; x += px) {
+          ctx.moveTo(x, y);
+          ctx.lineTo(x, y + brick);
+        }
+        ctx.stroke();
+      }
+    } else if (look.pattern === 'water') {
+      ctx.lineWidth = 2.5;
+      for (let i = 0; i < 26; i++) {
+        const y0 = rand() * h;
+        const amp = 6 + rand() * 10;
+        const freq = 0.01 + rand() * 0.015;
+        ctx.strokeStyle = `rgba(160, 245, 235, ${0.05 + rand() * 0.08})`;
+        ctx.beginPath();
+        for (let x = 0; x <= w; x += 8) {
+          const y = y0 + Math.sin(x * freq + i) * amp;
+          if (x) ctx.lineTo(x, y);
+          else ctx.moveTo(x, y);
+        }
+        ctx.stroke();
+      }
+    } else {
+      ctx.lineWidth = 1.6;
+      for (let i = 0; i < 14; i++) {
+        ctx.strokeStyle = `rgba(255, 245, 230, ${0.04 + rand() * 0.06})`;
+        ctx.beginPath();
+        let x = rand() * w;
+        let y = rand() < 0.5 ? 0 : h * rand();
+        ctx.moveTo(x, y);
+        for (let k = 0; k < 6; k++) {
+          x += (rand() - 0.3) * w * 0.25;
+          y += rand() * h * 0.25;
+          ctx.quadraticCurveTo(x - 30 + rand() * 60, y - 40, x, y);
+        }
+        ctx.stroke();
+      }
+    }
+
+    // The cells.
     for (let r = 0; r < this.rows; r++) {
       for (let c = 0; c < this.cols; c++) {
-        ctx.fillStyle = (r + c) % 2 ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.18)';
         const x = (c + pad) * px + 4;
         const y = (r + pad) * px + 4;
         ctx.beginPath();
-        ctx.roundRect(x, y, px - 8, px - 8, 14);
+        ctx.roundRect(x, y, px - 8, px - 8, look.pattern === 'stone' ? 8 : 14);
+        ctx.fillStyle = (r + c) % 2 ? look.cellB : look.cellA;
+        ctx.fill();
+        if (look.cellEdge) {
+          ctx.strokeStyle = look.cellEdge;
+          ctx.lineWidth = 2;
+          ctx.stroke();
+        }
+      }
+    }
+
+    // The frame: wooden planks, verdigris bronze, or a double gold line with corner studs.
+    const frame = (inset: number, width: number, color: string, radius: number) => {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      ctx.beginPath();
+      ctx.roundRect(inset, inset, w - inset * 2, h - inset * 2, radius);
+      ctx.stroke();
+    };
+    if (look.pattern === 'stone') {
+      frame(10, 16, look.frame, 14);
+      ctx.strokeStyle = 'rgba(40, 20, 6, 0.45)';
+      ctx.lineWidth = 1.5;
+      for (let i = 0; i < 40; i++) {
+        const along = rand() * (w - 40) + 20;
+        ctx.beginPath();
+        ctx.moveTo(along, 4 + rand() * 12);
+        ctx.lineTo(along + 30 + rand() * 40, 4 + rand() * 12);
+        ctx.moveTo(along, h - 4 - rand() * 12);
+        ctx.lineTo(along + 30 + rand() * 40, h - 4 - rand() * 12);
+        ctx.stroke();
+      }
+      // A dark inner edge where the planks meet the stone.
+      frame(19, 2, 'rgba(20, 10, 3, 0.6)', 10);
+    } else if (look.pattern === 'water') {
+      frame(10, 12, look.frame, 22);
+      for (let i = 0; i < 60; i++) {
+        const t = rand();
+        const side = Math.floor(rand() * 4);
+        const x = side < 2 ? 10 + t * (w - 20) : side === 2 ? 10 : w - 10;
+        const y = side >= 2 ? 10 + t * (h - 20) : side === 0 ? 10 : h - 10;
+        ctx.fillStyle = `rgba(120, 220, 180, ${0.25 + rand() * 0.3})`;
+        ctx.beginPath();
+        ctx.arc(x, y, 2 + rand() * 4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else {
+      frame(8, 5, look.frame, 26);
+      frame(20, 2, look.frame, 18);
+      ctx.fillStyle = look.frame;
+      for (const [x, y] of [
+        [14, 14],
+        [w - 14, 14],
+        [14, h - 14],
+        [w - 14, h - 14],
+      ]) {
+        ctx.beginPath();
+        ctx.moveTo(x, y - 12);
+        ctx.lineTo(x + 12, y);
+        ctx.lineTo(x, y + 12);
+        ctx.lineTo(x - 12, y);
+        ctx.closePath();
         ctx.fill();
       }
     }
-    ctx.strokeStyle = 'rgba(255, 214, 140, 0.55)';
-    ctx.lineWidth = 6;
-    ctx.beginPath();
-    ctx.roundRect(8, 8, canvas.width - 16, canvas.height - 16, 26);
-    ctx.stroke();
+
     const texture = new THREE.CanvasTexture(canvas);
     texture.colorSpace = THREE.SRGBColorSpace;
     texture.anisotropy = 4;
     this.backdrop = new THREE.Mesh(
       new THREE.PlaneGeometry(this.cols + pad * 2, this.rows + pad * 2),
-      new THREE.MeshStandardMaterial({ map: texture, roughness: 0.85 }),
+      new THREE.MeshStandardMaterial({ map: texture, roughness: look.pattern === 'water' ? 0.6 : 0.85 }),
     );
     this.boardGroup.add(this.backdrop);
   }
