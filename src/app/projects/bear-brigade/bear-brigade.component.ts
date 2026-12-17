@@ -16,6 +16,8 @@ import { ENEMIES, H, UPGRADES, UpgradeKey, Upgrades, W, upgradeCost } from './ga
 import { BearBrigade } from './game/engine';
 import { planLevel } from './game/level';
 import { BearRenderer } from './game/render';
+import { BearRenderer3D } from './game/render3d';
+import { GameRenderer } from './game/renderer';
 
 type Screen = 'menu' | 'playing' | 'paused' | 'won' | 'lost';
 
@@ -42,7 +44,10 @@ const NEW_SAVE: Save = { level: 1, coins: 0, best: 1, upgrades: { bears: 0, dama
   styleUrl: './bear-brigade.component.css',
 })
 export class BearBrigadeComponent implements AfterViewInit, OnDestroy {
+  /** The 3D view (WebGL), and the 2D canvas over it for text (or for everything, without WebGL). */
   @ViewChild('canvas') private canvasRef!: ElementRef<HTMLCanvasElement>;
+  @ViewChild('overlay') private overlayRef!: ElementRef<HTMLCanvasElement>;
+  @ViewChild('frame') private frameRef!: ElementRef<HTMLElement>;
   private readonly zone = inject(NgZone);
 
   readonly screen = signal<Screen>('menu');
@@ -53,9 +58,9 @@ export class BearBrigadeComponent implements AfterViewInit, OnDestroy {
   readonly critters = Object.values(ENEMIES);
 
   private game!: BearBrigade;
-  private renderer!: BearRenderer;
-  private ctx!: CanvasRenderingContext2D;
-  private scale = 1;
+  private renderer!: GameRenderer;
+  /** Set when WebGL isn't available and the flat 2D view is used instead. */
+  readonly flat = signal(false);
   private frame = 0;
   private last = 0;
   private keys = new Set<string>();
@@ -64,10 +69,15 @@ export class BearBrigadeComponent implements AfterViewInit, OnDestroy {
   private endTimer?: ReturnType<typeof setTimeout>;
 
   ngAfterViewInit(): void {
-    const ctx = this.canvasRef.nativeElement.getContext('2d');
-    if (!ctx) return;
-    this.ctx = ctx;
-    this.renderer = new BearRenderer(ctx);
+    const overlay = this.overlayRef.nativeElement.getContext('2d');
+    if (!overlay) return;
+    try {
+      this.renderer = new BearRenderer3D(this.canvasRef.nativeElement, overlay);
+    } catch {
+      // No WebGL: draw everything flat on the 2D canvas.
+      this.flat.set(true);
+      this.renderer = new BearRenderer(overlay);
+    }
     this.game = this.newGame();
     this.resize();
     // The game loop runs outside Angular; only screen changes come back in.
@@ -77,16 +87,17 @@ export class BearBrigadeComponent implements AfterViewInit, OnDestroy {
   ngOnDestroy(): void {
     cancelAnimationFrame(this.frame);
     clearTimeout(this.endTimer);
+    this.renderer?.dispose();
   }
 
   // --- Screens -------------------------------------------------------------------------------
 
   play(): void {
     this.game = this.newGame();
-    this.renderer = new BearRenderer(this.ctx);
+    this.renderer.reset();
     this.result.set(null);
     this.screen.set('playing');
-    this.canvasRef.nativeElement.focus();
+    this.frameRef.nativeElement.focus();
   }
 
   togglePause(): void {
@@ -168,18 +179,18 @@ export class BearBrigadeComponent implements AfterViewInit, OnDestroy {
   onPointerDown(event: PointerEvent): void {
     if (event.pointerType === 'mouse') return;
     this.drag = { pointerId: event.pointerId, startX: event.clientX, startTarget: this.game.squadX };
-    (event.target as Element).setPointerCapture?.(event.pointerId);
+    (event.currentTarget as Element).setPointerCapture?.(event.pointerId);
   }
 
   onPointerMove(event: PointerEvent): void {
     if (this.screen() !== 'playing') return;
     if (event.pointerType === 'mouse') {
-      // A mouse steers directly: the squad follows the pointer.
-      const rect = this.canvasRef.nativeElement.getBoundingClientRect();
-      this.game.targetX = ((event.clientX - rect.left) / rect.width) * W;
+      // A mouse steers directly: the squad follows the pointer along its row.
+      const rect = this.frameRef.nativeElement.getBoundingClientRect();
+      this.game.targetX = this.renderer.gameX(event.clientX - rect.left);
     } else if (this.drag?.pointerId === event.pointerId) {
       // A finger drags the squad, so it never hides under your thumb.
-      this.game.targetX = this.drag.startTarget + (event.clientX - this.drag.startX) / this.scale;
+      this.game.targetX = this.drag.startTarget + (event.clientX - this.drag.startX) / this.renderer.pxPerUnit();
     }
   }
 
@@ -234,19 +245,17 @@ export class BearBrigadeComponent implements AfterViewInit, OnDestroy {
 
   @HostListener('window:resize')
   resize(): void {
-    const canvas = this.canvasRef?.nativeElement;
-    if (!canvas || !this.ctx) return;
-    // Full-screen on phones; on desktop, as tall as fits comfortably.
-    // (On phones it may scale up past 1 to fill the screen; it's drawn at screen resolution.)
-    this.scale = isGameScreen()
+    const frame = this.frameRef?.nativeElement;
+    if (!frame || !this.renderer) return;
+    // Full-screen on phones (scaling up to fill it); on desktop, as tall as fits comfortably.
+    const scale = isGameScreen()
       ? Math.min(window.innerWidth / W, window.innerHeight / H)
       : Math.max(0.6, Math.min(1.3, (window.innerHeight - 200) / H, (window.innerWidth - 40) / W));
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    canvas.style.width = `${W * this.scale}px`;
-    canvas.style.height = `${H * this.scale}px`;
-    canvas.width = Math.round(W * this.scale * dpr);
-    canvas.height = Math.round(H * this.scale * dpr);
-    this.ctx.setTransform(this.scale * dpr, 0, 0, this.scale * dpr, 0, 0);
+    const width = W * scale;
+    const height = H * scale;
+    frame.style.width = `${width}px`;
+    frame.style.height = `${height}px`;
+    this.renderer.resize(width, height, Math.min(window.devicePixelRatio || 1, 2));
   }
 
   private load(): Save {

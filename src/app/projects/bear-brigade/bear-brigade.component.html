@@ -9,18 +9,20 @@
   </header>
 
   <div class="bb-stage">
-    <div class="bb-frame">
-      <canvas
-        #canvas
-        class="bb-canvas"
-        tabindex="0"
-        aria-label="Bear Brigade. Drag, move the mouse, or use the arrow keys to steer your squad."
-        (pointerdown)="onPointerDown($event)"
-        (pointermove)="onPointerMove($event)"
-        (pointerup)="onPointerUp($event)"
-        (pointercancel)="onPointerUp($event)"
-        (contextmenu)="$event.preventDefault()"
-      ></canvas>
+    <div
+      #frame
+      class="bb-frame"
+      tabindex="0"
+      role="application"
+      aria-label="Bear Brigade. Drag, move the mouse, or use the arrow keys to steer your squad."
+      (pointerdown)="onPointerDown($event)"
+      (pointermove)="onPointerMove($event)"
+      (pointerup)="onPointerUp($event)"
+      (pointercancel)="onPointerUp($event)"
+      (contextmenu)="$event.preventDefault()"
+    >
+      <canvas #canvas class="bb-canvas" [hidden]="flat()"></canvas>
+      <canvas #overlay class="bb-canvas bb-overlay-canvas"></canvas>
 
       @if (screen() === 'playing') {
         <button type="button" class="bb-pause" aria-label="Pause" (click)="togglePause()">❚❚</button>

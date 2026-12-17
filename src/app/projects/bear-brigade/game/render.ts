@@ -1,6 +1,7 @@
 import { H, SQUAD_Y, W } from './content';
 import { BearBrigade, GameEvent } from './engine';
 import { gateIsGood, gateLabel } from './level';
+import { GameRenderer } from './renderer';
 
 interface Puff {
   x: number;
@@ -19,15 +20,44 @@ interface FloatText {
   color: string;
 }
 
-/** Draws a Bear Brigade game onto a 360 × 640 canvas context (already scaled for the screen). */
-export class BearRenderer {
+/**
+ * Draws Bear Brigade flat, top-down, onto a 2D canvas: the fallback when WebGL isn't available
+ * (the usual renderer is the 3D one in render3d.ts).
+ */
+export class BearRenderer implements GameRenderer {
   private readonly sprites = new Map<string, HTMLCanvasElement>();
   private background?: HTMLCanvasElement;
   private puffs: Puff[] = [];
   private texts: FloatText[] = [];
   private shake = 0;
+  private scale = 1;
 
   constructor(private readonly ctx: CanvasRenderingContext2D) {}
+
+  resize(cssWidth: number, _cssHeight: number, dpr: number): void {
+    this.scale = cssWidth / W;
+    this.ctx.canvas.width = Math.round(cssWidth * dpr);
+    this.ctx.canvas.height = Math.round(H * this.scale * dpr);
+    this.ctx.setTransform(this.scale * dpr, 0, 0, this.scale * dpr, 0, 0);
+  }
+
+  gameX(screenX: number): number {
+    return screenX / this.scale;
+  }
+
+  pxPerUnit(): number {
+    return this.scale;
+  }
+
+  reset(): void {
+    this.puffs = [];
+    this.texts = [];
+    this.shake = 0;
+  }
+
+  dispose(): void {
+    this.sprites.clear();
+  }
 
   /** Turns game events into puffs, numbers and screen shake. */
   addEvents(events: GameEvent[]): void {

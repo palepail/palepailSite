@@ -37,11 +37,23 @@
   line-height: 0;
 }
 
-.bb-canvas {
-  display: block;
+.bb-frame {
   touch-action: none;
   outline: none;
   cursor: crosshair;
+}
+
+.bb-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* Text (and, without WebGL, everything) is drawn on a canvas laid over the 3D view. */
+.bb-overlay-canvas {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
 }
 
 .bb-pause {
