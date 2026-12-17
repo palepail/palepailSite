@@ -20,14 +20,15 @@
         <ul class="nav-links">
             <li><a routerLink="/home" routerLinkActive="active" (click)="onNavClick('/home')">Home</a></li>
             <li><a routerLink="/projects" routerLinkActive="active" (click)="onNavClick('/projects')">Projects</a></li>
+            <li><a routerLink="/arcade" routerLinkActive="active" (click)="onNavClick('/arcade')">Arcade</a></li>
             <li><a routerLink="/hobbies" routerLinkActive="active" (click)="onNavClick('/hobbies')">Hobbies</a></li>
             <li><a routerLink="/contact" routerLinkActive="active" (click)="onNavClick('/contact')">Contact</a></li>
         </ul>
     </nav>
 
-    <!-- Exit from a full-screen game (only shown on phones, see styles.css) -->
+    <!-- Exit from a full-screen game back to the Arcade (only shown on phones, see styles.css) -->
     @if (gameMode()) {
-        <a class="game-exit" routerLink="/projects" aria-label="Back to projects" title="Back to projects">✕</a>
+        <a class="game-exit" routerLink="/arcade" aria-label="Back to the arcade" title="Back to the arcade">✕</a>
     }
 
     <!-- Main Content Area -->

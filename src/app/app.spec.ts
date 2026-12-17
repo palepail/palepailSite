@@ -22,6 +22,6 @@ describe('App', () => {
     const compiled = fixture.nativeElement as HTMLElement;
     expect(compiled.querySelector('.logo h2')?.textContent).toContain('palepail');
     const links = [...compiled.querySelectorAll('nav a, .sidebar a')].map((a) => a.textContent?.trim());
-    expect(links).toEqual(expect.arrayContaining(['Home', 'Projects', 'Hobbies', 'Contact']));
+    expect(links).toEqual(expect.arrayContaining(['Home', 'Projects', 'Arcade', 'Hobbies', 'Contact']));
   });
 });

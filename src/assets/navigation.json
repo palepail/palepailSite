@@ -31,6 +31,12 @@
       "hasSubtabs": true
     },
     {
+      "id": "arcade",
+      "name": "Arcade",
+      "route": "/arcade",
+      "hasSubtabs": true
+    },
+    {
       "id": "hobbies",
       "name": "Hobbies",
       "route": "/hobbies",

@@ -21,33 +21,41 @@ export const routes: Routes = [
     resolve: { navigationData: navigationResolver },
   },
   {
-    path: 'projects/interactable/number-crunch',
+    // The Arcade: the playable projects (the "interactable" category), on their own tab.
+    path: 'arcade',
+    component: Projects,
+    data: { section: 'arcade' },
+    resolve: { navigationData: navigationResolver },
+  },
+  {
+    path: 'arcade/number-crunch',
     data: GAME,
     loadComponent: () =>
       import('./projects/number-crunch/number-crunch').then((m) => m.NumberCrunch),
   },
-  // Ornament Drop used to be called Potion Drop; keep old links working.
-  { path: 'projects/interactable/potion-drop', redirectTo: 'projects/interactable/ornament-drop' },
+  // Games used to live under Projects (and Ornament Drop was called Potion Drop): keep old links working.
+  { path: 'projects/interactable/potion-drop', redirectTo: 'arcade/ornament-drop' },
+  { path: 'projects/interactable/:game', redirectTo: 'arcade/:game' },
   {
-    path: 'projects/interactable/ornament-drop',
+    path: 'arcade/ornament-drop',
     data: GAME,
     loadComponent: () =>
       import('./projects/ornament-drop/ornament-drop.component').then((m) => m.OrnamentDropComponent),
   },
   {
-    path: 'projects/interactable/monkeys',
+    path: 'arcade/monkeys',
     data: GAME,
     loadComponent: () =>
       import('./projects/monkeys/monkeys.component').then((m) => m.MonkeysComponent),
   },
   {
-    path: 'projects/interactable/potion-crawl',
+    path: 'arcade/potion-crawl',
     data: GAME,
     loadComponent: () =>
       import('./projects/potion-crawl/potion-crawl.component').then((m) => m.PotionCrawlComponent),
   },
   {
-    path: 'projects/interactable/minecraft-map',
+    path: 'arcade/minecraft-map',
     data: GAME,
     loadComponent: () =>
       import('./projects/minecraft-map/minecraft-map.component').then(

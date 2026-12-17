@@ -10,7 +10,7 @@
           "description": "A fun number and math puzzle game",
           "technologies": ["JavaScript", "HTML5", "CSS3"],
           "image": "/resources/images/projects/numberCrunch/Demo.png",
-          "link": "/projects/interactable/number-crunch",
+          "link": "/arcade/number-crunch",
           "status": [{ "name": "Completed" }]
         },
         {
@@ -18,7 +18,7 @@
           "description": "A Suika-style physics puzzle: drop ornaments and merge matching ones into bigger ones",
           "technologies": ["Angular", "TypeScript", "Matter.js", "Canvas"],
           "image": "/resources/images/projects/ornamentDrop/ornamentDrop.png",
-          "link": "/projects/interactable/ornament-drop",
+          "link": "/arcade/ornament-drop",
           "status": [{ "name": "In Development" }]
         },
         {
@@ -26,7 +26,7 @@
           "description": "Physics-based artillery game inspired by classic turn-based shooter Gorillas and Gunbound",
           "technologies": ["JavaScript", "HTML5", "CSS3", "Matter.js"],
           "image": "/resources/images/projects/monkeys/preview.png",
-          "link": "/projects/interactable/monkeys",
+          "link": "/arcade/monkeys",
           "status": [{ "name": "In Development" }]
         },
         {
@@ -34,7 +34,7 @@
           "description": "A 3D match-three roguelike: pick an alchemist, choose your path through three areas, and match potions to exploit enemy weaknesses",
           "technologies": ["Angular", "TypeScript", "Three.js"],
           "image": "/resources/images/projects/potionCrawl/preview.png",
-          "link": "/projects/interactable/potion-crawl",
+          "link": "/arcade/potion-crawl",
           "status": [{ "name": "In Development" }]
         },
         {
@@ -42,7 +42,7 @@
           "description": "Interactive 3D map of the known world on our Minecraft Bedrock server",
           "technologies": ["Angular", "BlueMap", "Chunker", "Firebase"],
           "image": "/resources/images/projects/minecraftMap/preview.svg",
-          "link": "/projects/interactable/minecraft-map",
+          "link": "/arcade/minecraft-map",
           "status": [{ "name": "In Development" }]
         }
       ]

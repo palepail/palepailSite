@@ -1,14 +1,16 @@
 <h1>{{ projectsData?.name }}</h1>
 <p class="intro-text">
-  Some stuff I've worked on in my free time
+  {{ arcade ? 'Games and toys you can play right here in your browser.' : "Some stuff I've worked on in my free time" }}
 </p>
 
 <div *ngIf="subtabs.length === 0" class="loading">Loading projects...</div>
 
 <div class="categories-container" *ngIf="subtabs.length > 0">
   <div *ngFor="let subtab of subtabs" class="category">
-    <h2>{{ subtab.name }}</h2>
-    <p class="category-description">{{ subtab.description }}</p>
+    <ng-container *ngIf="!arcade">
+      <h2>{{ subtab.name }}</h2>
+      <p class="category-description">{{ subtab.description }}</p>
+    </ng-container>
 
     <div class="projects-grid" *ngIf="subtab.projects && subtab.projects.length > 0">
       <div *ngFor="let project of subtab.projects" class="project-card">
@@ -29,7 +31,7 @@
           <div class="tags" *ngIf="project.tags && project.tags.length > 0">
             <span *ngFor="let tag of project.tags" class="tag">{{ tag }}</span>
           </div>
-          <a *ngIf="project.hasLink !== false" [href]="project.link" class="project-link" [attr.target]="isExternalLink(project.link) ? '_blank' : null">View Project</a>
+          <a *ngIf="project.hasLink !== false" [href]="project.link" class="project-link" [attr.target]="isExternalLink(project.link) ? '_blank' : null">{{ arcade ? 'Play' : 'View Project' }}</a>
         </div>
       </div>
     </div>
