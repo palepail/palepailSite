@@ -70,8 +70,14 @@ const LONG_PRESS_MS = 450;
             </button>
           }
         </div>
+        <!-- Every character's details sit in the same spot, so the pane is always as tall as the
+             longest and the layout doesn't jump when you hover a different character. -->
         <div class="preview" aria-live="polite">
-          <ng-container *ngTemplateOutlet="info; context: { $implicit: character(focused()) }" />
+          @for (c of characters; track c.kind) {
+            <div class="preview-item" [class.shown]="c.kind === focused()" [attr.aria-hidden]="c.kind !== focused()">
+              <ng-container *ngTemplateOutlet="info; context: { $implicit: c }" />
+            </div>
+          }
         </div>
       </div>
     }
