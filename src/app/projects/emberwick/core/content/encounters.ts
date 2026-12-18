@@ -36,7 +36,7 @@ import { ENEMIES } from './enemies';
 
 export const SCALING = {
   /** Global multipliers on every enemy (1 = as authored: ~40 hp / ~3 dps at round 1). */
-  hpMult: 1.9,
+  hpMult: 2.05,
   atkMult: 4.2,
   /** Growth from round 1 to round 2. */
   hpGrowth: 1.38,

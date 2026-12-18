@@ -34,8 +34,8 @@ export const HEROES: HeroDef[] = [
     stats: { ...ZERO_STATS, maxHp: 115, attack: 1, potency: 40 },
     passive: {
       name: 'Lingering Dose',
-      text: 'Whenever you apply a debuff: apply 3 [Poison] (once per 1s).',
-      effects: [on('applyDebuff', [st('poison', 3)], { icd: 1 })],
+      text: 'Whenever you apply a debuff: apply 4 [Poison] (once per 0.8s).',
+      effects: [on('applyDebuff', [st('poison', 4)], { icd: 0.8 })],
     },
     startItems: ['censer', 'spore_pouch'],
     affinity: ['rot', 'rime'],

@@ -551,8 +551,8 @@ const GLOAM: ItemDef[] = [
     cooldown: 1.6,
     unique: true,
     minRound: 5,
-    effects: [on('use', [atk(4)]), on('crit', [proc(15), charge(0.3, 'all')], { icd: 0.5 })],
-    text: 'Every 1.6s: deal 4 damage. Whenever you crit: deal 15 damage and charge all your items 0.3s (once per 0.5s).',
+    effects: [on('use', [atk(4)]), on('crit', [proc(10), charge(0.3, 'all')], { icd: 0.8 })],
+    text: 'Every 1.6s: deal 4 damage. Whenever you crit: deal 10 damage and charge all your items 0.3s (once per 0.8s).',
     flavor: 'They come to the light. That was always the trouble with light.',
   },
 ];
@@ -764,8 +764,11 @@ const TEMPEST: ItemDef[] = [
     sets: ['tempest'],
     unique: true,
     minRound: 5,
-    effects: [on('itemUse', [charge(0.5, 'all')], { every: 2, icd: 0.5 }), on('kill', [charge(2, 'all')])],
-    text: 'Every 2nd item you use: charge all your items 0.5s (once per 0.5s). On kill: charge all your items 2s.',
+    effects: [
+      on('tick', [charge(0.5, 'all')], { when: [{ by: 'stat:haste', min: 25 }] }),
+      on('kill', [charge(2, 'all')], { when: [{ by: 'stat:haste', min: 25 }] }),
+    ],
+    text: 'While you have 25+ Haste: every second, charge all your items 0.5s, and on kill, charge them 2s.',
     flavor: 'It was wound once, long ago, by someone who meant it.',
   },
 ];
@@ -863,8 +866,8 @@ const VIGIL: ItemDef[] = [
     cooldown: 2.5,
     unique: true,
     minRound: 5,
-    effects: [on('use', [proc(sc(0, ['self:might', 4]), 'allEnemies')])],
-    text: 'Every 2.5s: deal damage to all enemies equal to four times your [Might].',
+    effects: [on('use', [proc(sc(0, ['self:might', 3]), 'allEnemies')])],
+    text: 'Every 2.5s: deal damage to all enemies equal to three times your [Might].',
     flavor: 'Every candle in the Wick is its grandchild.',
   },
 ];

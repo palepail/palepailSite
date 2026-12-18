@@ -60,8 +60,9 @@ export const ECON = {
   /** Weight multiplier for items in the hero's affinity sets. */
   affinityBias: 1.3,
   /** Weight multiplier for items the player holds a copy of that can still be forged (two
-   *  copies make a ★2): copies turn up a little more often so forging is a real plan. */
-  ownedCopyBias: 1.4,
+   *  copies make a ★2): rarer than a fresh item, so stacking copies is not a strategy by itself,
+   *  but common enough that forging is a real plan. */
+  ownedCopyBias: 0.4,
   /** …and for copies that cannot be forged any further (★3, or unique): rarely restocked. */
   maxedCopyBias: 0.1,
   /** Weight multiplier for items that fuse with something the player holds. */
@@ -802,6 +803,8 @@ export const BOT_COMBO = {
   starved: 0.3,
   /** The bonus a typical buy gets anyway; dividing it out keeps the bot's buy thresholds honest. */
   typical: 0,
+  /** How keen the bot is to forge: value of a forge = the extra power it adds × this. */
+  forge: 1.6,
 };
 
 const MECHANICS = new Map<string, Mechanics>();
@@ -953,7 +956,7 @@ function botCombineTarget(
     const tv = itemValue(ITEM_BY_ID[target.id], run, style, counts, profile) * levelPower(target.lvl);
     const value =
       t.plan.kind === 'forge'
-        ? tv * (levelPower(t.plan.lvl) / levelPower(target.lvl) - 1) * 1.6
+        ? tv * (levelPower(t.plan.lvl) / levelPower(target.lvl) - 1) * BOT_COMBO.forge
         : itemValue(ITEM_BY_ID[t.plan.result], run, style, counts, profile) * levelPower(t.plan.lvl) - tv;
     if (value > 0 && (!best || value > best.value)) best = { uid: t.uid, value };
   }

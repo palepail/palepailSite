@@ -11,7 +11,7 @@ export const SETS: SetDef[] = [
     color: '#7c8f3a',
     blurb: 'Poison that never fades, fed until it blooms.',
     tiers: [
-      { count: 2, stats: { potency: 30 }, text: '+30 Potency.' },
+      { count: 2, stats: { potency: 40 }, text: '+40 Potency.' },
       {
         count: 4,
         effects: [
@@ -128,8 +128,8 @@ export const SETS: SetDef[] = [
       },
       {
         count: 4,
-        effects: [on('hit', [proc(sc(0, ['targetDebuffs', 6]))], { icd: 0.5 })],
-        text: 'On hit: deal 6 damage per debuff on the enemy (once per 0.5s).',
+        effects: [on('hit', [proc(sc(0, ['targetDebuffs', 8]))], { icd: 0.5 })],
+        text: 'On hit: deal 8 damage per debuff on the enemy (once per 0.5s).',
       },
       {
         count: 6,
