@@ -709,8 +709,11 @@ const TEMPEST: ItemDef[] = [
     size: [1, 1],
     sets: ['tempest'],
     unique: true,
-    effects: [on('battleStart', [st('haste', sc(2, ['adjacent', 1])), charge(0.5, 'all')])],
-    text: 'Battle start: gain 2s [Haste], +1s per adjacent item, and charge all your items 0.5s.',
+    effects: [
+      on('battleStart', [st('haste', sc(2, ['adjacent', 1])), charge(0.5, 'all')]),
+      on('itemUse', [st('haste', 1)], { every: 6 }),
+    ],
+    text: 'Battle start: gain 2s [Haste], +1s per adjacent item, and charge all your items 0.5s. Every 6th item you use: gain 1s [Haste].',
     flavor: 'Weather, bottled on a bad day.',
   },
   {
