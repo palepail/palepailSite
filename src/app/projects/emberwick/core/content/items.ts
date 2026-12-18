@@ -518,11 +518,11 @@ const GLOAM: ItemDef[] = [
     unique: true,
     minRound: 7,
     effects: [
-      on('use', [atk(6, { bonusCrit: 15 })]),
-      on('crit', [st('exposed', 1.5), st('evade', 1)], { icd: 2 }),
+      on('use', [atk(5, { bonusCrit: 15 })]),
+      on('crit', [st('exposed', 1.5), st('evade', 1)], { icd: 3 }),
       on('hit', [proc(3)], { when: [{ by: 'target:blind', min: 0.1 }] }),
     ],
-    text: '+30 Crit Damage. Every 1.6s: deal 6 damage with +15 Crit. On crit: apply 1.5s [Exposed] and gain 1 [Evade] (once per 2s). On hit: if the enemy is [Blind], deal 3 damage.',
+    text: '+30 Crit Damage. Every 1.6s: deal 5 damage with +15 Crit. On crit: apply 1.5s [Exposed] and gain 1 [Evade] (once per 3s). On hit: if the enemy is [Blind], deal 3 damage.',
     flavor: 'They come to the light. That was always the trouble with light.',
   },
 ];

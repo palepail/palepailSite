@@ -16,10 +16,10 @@ export const HEROES: HeroDef[] = [
     stats: { ...ZERO_STATS, maxHp: 120, attack: 3, armor: 8 },
     passive: {
       name: 'Soot Oath',
-      text: 'Battle start: gain [Barrier] equal to 250% of your Armor. On hurt: gain 1 [Thorns] (up to 4 per battle).',
+      text: 'Battle start: gain [Barrier] equal to 200% of your Armor. On hurt: gain 1 [Thorns] (up to 3 per battle).',
       effects: [
-        on('battleStart', [st('barrier', sc(0, ['stat:armor', 2.5]))]),
-        on('hurt', [st('thorns', 1)], { limit: 4 }),
+        on('battleStart', [st('barrier', sc(0, ['stat:armor', 2]))]),
+        on('hurt', [st('thorns', 1)], { limit: 3 }),
       ],
     },
     startItems: ['lantern_mace', 'soot_buckler'],
@@ -34,8 +34,8 @@ export const HEROES: HeroDef[] = [
     stats: { ...ZERO_STATS, maxHp: 115, attack: 1, potency: 40 },
     passive: {
       name: 'Lingering Dose',
-      text: 'Whenever you apply a debuff: apply 2 [Poison] (once per 1.5s).',
-      effects: [on('applyDebuff', [st('poison', 2)], { icd: 1.5 })],
+      text: 'Whenever you apply a debuff: apply 3 [Poison] (once per 1s).',
+      effects: [on('applyDebuff', [st('poison', 3)], { icd: 1 })],
     },
     startItems: ['censer', 'spore_pouch'],
     affinity: ['rot', 'rime'],
@@ -49,8 +49,8 @@ export const HEROES: HeroDef[] = [
     stats: { ...ZERO_STATS, maxHp: 100, attack: 2, haste: 15, dodge: 10 },
     passive: {
       name: 'Fan the Flames',
-      text: "Every 4th item you use: increase the enemy's [Burn] by 40% (once per 2s).",
-      effects: [on('itemUse', [mult('burn', 1.4)], { every: 4, icd: 2 })],
+      text: "Every 3rd item you use: increase the enemy's [Burn] by 40% (once per 1.5s).",
+      effects: [on('itemUse', [mult('burn', 1.4)], { every: 3, icd: 1.5 })],
     },
     startItems: ['flame_fans', 'tinderbox'],
     affinity: ['cinder', 'tempest'],

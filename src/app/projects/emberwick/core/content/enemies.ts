@@ -490,7 +490,7 @@ const BOSSES: EnemyDef[] = [
         id: 'tallowking_crush',
         name: 'Scepter Crush',
         cooldown: 1.6,
-        effects: [on('use', [atk(0, { attackScale: 0.77 })])],
+        effects: [on('use', [atk(0, { attackScale: 0.68 })])],
         text: 'Every 1.6s: attacks.',
       },
       {
@@ -530,14 +530,14 @@ const BOSSES: EnemyDef[] = [
         id: 'snuffer_reap',
         name: 'Reap',
         cooldown: 1.5,
-        effects: [on('use', [atk(0, { attackScale: 0.89 })])],
+        effects: [on('use', [atk(0, { attackScale: 0.76 })])],
         text: 'Every 1.5s: attacks.',
       },
       {
         id: 'snuffer_snuff',
         name: 'Snuff',
         cooldown: 8,
-        effects: [on('use', [strip('barrier', 1), strip('might', 0.05), st('blind', 1.5)])],
+        effects: [on('use', [strip('barrier', 0.5), strip('might', 0.05), st('blind', 1.5)])],
         text: 'Every 8s: removes [Barrier] and [Might] from you and applies 1.5s [Blind].',
       },
       {

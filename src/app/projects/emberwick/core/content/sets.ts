@@ -15,15 +15,15 @@ export const SETS: SetDef[] = [
       {
         count: 4,
         effects: [
-          on('tick', [st('poison', 4, 'allEnemies')], { every: 2 }),
+          on('tick', [st('poison', 6, 'allEnemies')], { every: 2 }),
           on('tick', [st('weak', 1)], { when: [{ by: 'target:poison', min: 10 }] }),
         ],
-        text: 'Every 2s: apply 4 [Poison] to all enemies. Every second: if the enemy has 10+ [Poison], apply 1s [Weak].',
+        text: 'Every 2s: apply 6 [Poison] to all enemies. Every second: if the enemy has 10+ [Poison], apply 1s [Weak].',
       },
       {
         count: 6,
-        effects: [on('tick', [mult('poison', 1.2, 'allEnemies')], { every: 2 })],
-        text: "Every 2s: increase all enemies' [Poison] by 20%.",
+        effects: [on('tick', [mult('poison', 1.12, 'allEnemies')])],
+        text: "Every second: increase all enemies' [Poison] by 12%.",
       },
     ],
   },
@@ -65,8 +65,8 @@ export const SETS: SetDef[] = [
       },
       {
         count: 6,
-        effects: [on('tick', [st('might', 2), heal(6)], { when: [{ by: 'missingHpPct', min: 50 }] })],
-        text: 'Every second while at or below half HP: gain 2 [Might] and heal 6.',
+        effects: [on('tick', [st('might', 2), heal(4)], { when: [{ by: 'missingHpPct', min: 50 }] })],
+        text: 'Every second while at or below half HP: gain 2 [Might] and heal 4.',
       },
     ],
   },
@@ -109,9 +109,9 @@ export const SETS: SetDef[] = [
       },
       {
         count: 6,
-        stats: { critDmg: 50 },
+        stats: { critDmg: 40 },
         effects: [on('crit', [st('blind', 1)], { icd: 4 }), on('dodge', [charge(0.3, 'all')])],
-        text: '+50 Crit Damage. On crit: apply 1s [Blind] (once per 4s). On dodge: charge all your items 0.3s.',
+        text: '+40 Crit Damage. On crit: apply 1s [Blind] (once per 4s). On dodge: charge all your items 0.3s.',
       },
     ],
   },
@@ -123,13 +123,13 @@ export const SETS: SetDef[] = [
     tiers: [
       {
         count: 2,
-        effects: [on('battleStart', [st('exposed', 5, 'allEnemies')])],
-        text: 'Battle start: apply 5s [Exposed] to all enemies.',
+        effects: [on('battleStart', [st('exposed', 8, 'allEnemies')])],
+        text: 'Battle start: apply 8s [Exposed] to all enemies.',
       },
       {
         count: 4,
-        effects: [on('hit', [proc(sc(0, ['targetDebuffs', 3]))], { icd: 0.5 })],
-        text: 'On hit: deal 3 damage per debuff on the enemy (once per 0.5s).',
+        effects: [on('hit', [proc(sc(0, ['targetDebuffs', 6]))], { icd: 0.5 })],
+        text: 'On hit: deal 6 damage per debuff on the enemy (once per 0.5s).',
       },
       {
         count: 6,
@@ -149,8 +149,8 @@ export const SETS: SetDef[] = [
       { count: 2, stats: { haste: 12 }, text: '+12 Haste.' },
       {
         count: 4,
-        effects: [on('itemUse', [proc(10, 'randomEnemy')], { every: 4 })],
-        text: 'Every 4th item you use: deal 10 damage to a random enemy.',
+        effects: [on('itemUse', [proc(14, 'randomEnemy')], { every: 4 })],
+        text: 'Every 4th item you use: deal 14 damage to a random enemy.',
       },
       {
         count: 6,
@@ -168,14 +168,14 @@ export const SETS: SetDef[] = [
     tiers: [
       {
         count: 2,
-        stats: { regen: 2 },
+        stats: { regen: 3 },
         effects: [on('battleStart', [st('regen', 5)])],
-        text: '+2 Regen. Battle start: gain 5 [Regen].',
+        text: '+3 Regen. Battle start: gain 5 [Regen].',
       },
       {
         count: 4,
-        effects: [on('tick', [st('might', 1), cleanse(1)], { every: 2 })],
-        text: 'Every 2s: gain 1 [Might] and cleanse 1 debuff.',
+        effects: [on('tick', [st('might', 2), cleanse(1)], { every: 2 })],
+        text: 'Every 2s: gain 2 [Might] and cleanse 1 debuff.',
       },
       {
         count: 6,

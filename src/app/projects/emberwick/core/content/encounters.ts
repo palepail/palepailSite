@@ -75,8 +75,8 @@ export const SCALING = {
     every: 5,
     /** Order of bosses at rounds 5, 10, 15, 20; cycles afterwards. */
     order: ['boss_bellringer', 'boss_broodmother', 'boss_tallowking', 'boss_snuffer'],
-    hpMult: 0.95,
-    atkMult: 0.66,
+    hpMult: 0.8,
+    atkMult: 0.58,
     /** From this round on, bosses bring one add… */
     addFromRound: 25,
     /** …which fights at this fraction of a normal lone enemy of that depth. */
