@@ -3,6 +3,8 @@ import { H, MAX_VISIBLE_BEARS, SQUAD_Y, W } from './content';
 import { BearBrigade, GameEvent } from './engine';
 import { gateIsGood, gateLabel } from './level';
 import { GameRenderer } from './renderer';
+import { drawStash } from './render';
+import { model } from './models';
 
 /** World units per game px: the 360 px wide path is 18 units across. */
 const S = 1 / 20;
@@ -30,9 +32,10 @@ interface FloatText {
 }
 
 /**
- * Draws Bear Brigade in 3D: a tilted camera behind the squad looking down a forest path, with
- * the critters, bears and pots as upright emoji cards that grow as they come closer. Text (HUD,
- * gate numbers, counts) goes on a 2D canvas laid over the top, placed by projecting from 3D.
+ * Draws Bear Brigade in 3D: a tilted camera behind the squad looking down a forest path. Bears,
+ * critters, bosses, honey pots and trees are low-poly models (models.ts), one instanced mesh per
+ * kind so a whole horde of squirrels is a single draw call. Text (HUD, gate numbers, counts)
+ * goes on a 2D canvas laid over the top, placed by projecting from 3D.
  */
 export class BearRenderer3D implements GameRenderer {
   private readonly renderer: THREE.WebGLRenderer;
@@ -43,17 +46,19 @@ export class BearRenderer3D implements GameRenderer {
   private readonly cameraHome = new THREE.Vector3(0, 21, 0.5);
   private readonly cameraTarget = new THREE.Vector3(0, 0, -14);
 
-  private readonly textures = new Map<string, THREE.Texture>();
   private readonly glowTexture: THREE.Texture;
   private readonly groundTextures: THREE.Texture[] = [];
-  private readonly trees: { sprite: THREE.Sprite; z: number }[] = [];
+  private readonly trees: { key: string; x: number; z: number; size: number; yaw: number }[] = [];
 
-  private readonly enemySprites = new Map<number, THREE.Sprite>();
-  private readonly potSprites = new Map<number, THREE.Sprite>();
+  /** One instanced mesh per model kind, and how many of each are in use this frame. */
+  private readonly herds = new Map<string, THREE.InstancedMesh>();
+  private readonly used = new Map<string, number>();
+  private readonly modelMaterial = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+  private readonly dummy = new THREE.Object3D();
+  private readonly white = new THREE.Color(1, 1, 1);
+  private readonly hurt = new THREE.Color(1, 0.45, 0.45);
+  private time = 0;
   private readonly gateMeshes = new Map<number, { group: THREE.Group; left: THREE.Mesh; right: THREE.Mesh }>();
-  private readonly bearSprites: THREE.Sprite[] = [];
-  private bossSprite?: THREE.Sprite;
-  private bossIcon = '';
   private readonly bullets: THREE.InstancedMesh;
   private readonly shadows: THREE.InstancedMesh;
   private readonly matrix = new THREE.Matrix4();
@@ -62,6 +67,8 @@ export class BearRenderer3D implements GameRenderer {
   private puffs: Puff[] = [];
   private texts: FloatText[] = [];
   private shake = 0;
+  /** Seconds left of the honey stash bar's red flash after a raid. */
+  private stashFlash = 0;
   /** CSS px per game px of the overlay (the play area is drawn at W × H game px). */
   private scale = 1;
   private readonly projected = new THREE.Vector3();
@@ -130,13 +137,8 @@ export class BearRenderer3D implements GameRenderer {
   }
 
   reset(): void {
-    for (const sprite of [...this.enemySprites.values(), ...this.potSprites.values()]) this.disposeSprite(sprite);
-    this.enemySprites.clear();
-    this.potSprites.clear();
     for (const { group } of this.gateMeshes.values()) this.removeGate(group);
     this.gateMeshes.clear();
-    if (this.bossSprite) this.disposeSprite(this.bossSprite);
-    this.bossSprite = undefined;
     for (const p of this.puffs) this.disposeSprite(p.sprite);
     this.puffs = [];
     this.texts = [];
@@ -146,7 +148,9 @@ export class BearRenderer3D implements GameRenderer {
   dispose(): void {
     this.reset();
     this.renderer.dispose();
-    for (const texture of [...this.textures.values(), this.glowTexture, ...this.groundTextures]) texture.dispose();
+    this.modelMaterial.dispose();
+    for (const mesh of this.herds.values()) mesh.dispose();
+    for (const texture of [this.glowTexture, ...this.groundTextures]) texture.dispose();
   }
 
   addEvents(events: GameEvent[]): void {
@@ -160,6 +164,9 @@ export class BearRenderer3D implements GameRenderer {
         this.shake = Math.max(this.shake, 0.22);
       } else if (e.type === 'gate') {
         this.texts.push({ x: e.x, z: toZ(SQUAD_Y), age: 0, text: e.text, color: e.good ? '#8fdcff' : '#ff7b84' });
+      } else if (e.type === 'leak') {
+        this.texts.push({ x: e.x, z: toZ(SQUAD_Y + 50), age: 0, text: `-${e.amount}% 🍯` + (e.coins ? `  -${e.coins} 🪙` : ''), color: '#ff9a3c' });
+        this.stashFlash = 0.4;
       } else if (e.type === 'pot') {
         this.puff(e.x, e.y, '#ffc23d', 3.2, 0.5);
         this.texts.push({ x: e.x, z: toZ(e.y), age: 0, text: e.text, color: '#ffd45e' });
@@ -176,51 +183,32 @@ export class BearRenderer3D implements GameRenderer {
       this.shadows.setMatrixAt(shadow++, this.matrix);
     };
 
-    // Critters.
-    const seen = new Set<number>();
+    this.time += dt;
+    for (const key of this.used.keys()) this.used.set(key, 0);
+    const squadX = toX(game.squadX);
+
+    // Critters: hop and waddle toward the squad, turning to face it.
     for (const e of game.enemies) {
-      seen.add(e.id);
-      let sprite = this.enemySprites.get(e.id);
-      if (!sprite) {
-        sprite = this.makeSprite(e.kind.icon);
-        this.enemySprites.set(e.id, sprite);
-      }
-      const size = e.kind.radius * 3.1 * S;
-      sprite.scale.set(size, size, 1);
-      sprite.position.set(toX(e.x), 0, toZ(e.y));
-      this.tint(sprite, e.flash > 0);
-      addShadow(toX(e.x), toZ(e.y), size * 0.8);
-    }
-    for (const [id, sprite] of this.enemySprites) {
-      if (!seen.has(id)) {
-        this.disposeSprite(sprite);
-        this.enemySprites.delete(id);
-      }
+      const x = toX(e.x);
+      const z = toZ(e.y);
+      const size = e.kind.radius * 3.3 * S;
+      const pace = this.time * (6 + e.kind.speed / 12) + e.id;
+      const hop = Math.abs(Math.sin(pace)) * 0.25 * size;
+      const yaw = Math.atan2(squadX - x, Math.max(0.5, -z));
+      this.place(e.kind.key, x, hop, z, yaw, size, Math.sin(pace) * 0.14, e.flash > 0);
+      addShadow(x, z, size * 0.9);
     }
 
     // Honey pots.
-    seen.clear();
     for (const pot of game.pots) {
-      seen.add(pot.id);
-      let sprite = this.potSprites.get(pot.id);
-      if (!sprite) {
-        sprite = this.makeSprite('🍯');
-        this.potSprites.set(pot.id, sprite);
-      }
-      sprite.scale.set(2.5, 2.5, 1);
-      sprite.position.set(toX(pot.x), 0, toZ(pot.y));
-      this.tint(sprite, pot.flash > 0);
-      addShadow(toX(pot.x), toZ(pot.y), 1.6);
-    }
-    for (const [id, sprite] of this.potSprites) {
-      if (!seen.has(id)) {
-        this.disposeSprite(sprite);
-        this.potSprites.delete(id);
-      }
+      const x = toX(pot.x);
+      const z = toZ(pot.y);
+      this.place('pot', x, 0, z, 0.3, 1.7, 0, pot.flash > 0);
+      addShadow(x, z, 1.8);
     }
 
     // Gates.
-    seen.clear();
+    const seen = new Set<number>();
     for (const gate of game.gates) {
       seen.add(gate.id);
       let meshes = this.gateMeshes.get(gate.id);
@@ -239,35 +227,33 @@ export class BearRenderer3D implements GameRenderer {
       }
     }
 
-    // The boss.
+    // The boss stomps forward.
     const boss = game.state !== 'won' ? game.boss : null;
-    if (boss && this.bossIcon !== boss.kind.icon) {
-      if (this.bossSprite) this.disposeSprite(this.bossSprite);
-      this.bossSprite = this.makeSprite(boss.kind.icon);
-      this.bossIcon = boss.kind.icon;
-    }
-    if (this.bossSprite) {
-      this.bossSprite.visible = !!boss;
-      if (boss) {
-        const size = boss.kind.radius * 3.2 * S;
-        this.bossSprite.scale.set(size, size, 1);
-        this.bossSprite.position.set(toX(boss.x), 0, toZ(boss.y));
-        this.tint(this.bossSprite, boss.flash > 0);
-        addShadow(toX(boss.x), toZ(boss.y), size * 0.7);
-      }
+    if (boss) {
+      const x = toX(boss.x);
+      const z = toZ(boss.y);
+      const size = boss.kind.radius * 1.55 * S;
+      const stomp = Math.abs(Math.sin(this.time * 3)) * 0.15 * size;
+      this.place(boss.kind.key, x, stomp, z, Math.atan2(squadX - x, Math.max(0.5, -z)), size, Math.sin(this.time * 3) * 0.06, boss.flash > 0);
+      addShadow(x, z, size * 1.4);
     }
 
-    // The squad.
-    const spots = game.formation();
-    while (this.bearSprites.length < spots.length) this.bearSprites.push(this.makeSprite('🐻'));
-    this.bearSprites.forEach((sprite, i) => {
-      const spot = spots[i];
-      sprite.visible = !!spot;
-      if (!spot) return;
-      sprite.scale.set(1.8, 1.8, 1);
-      sprite.position.set(toX(spot.x), 0, toZ(spot.y));
-      addShadow(toX(spot.x), toZ(spot.y), 1.1);
+    // The squad faces up the path, bobbing as it fires.
+    game.formation().forEach((spot, i) => {
+      const x = toX(spot.x);
+      const z = toZ(spot.y);
+      const bob = Math.abs(Math.sin(this.time * 9 + i * 1.7)) * 0.08;
+      this.place('bear', x, bob, z, Math.PI, 1.6, 0, false);
+      addShadow(x, z, 1.3);
     });
+
+    // Trees and mushrooms along the path.
+    const units = game.distance * S;
+    for (const tree of this.trees) {
+      const z = ((((tree.z + units + 70) % 80) + 80) % 80) - 70;
+      this.place(tree.key, tree.x, 0, z, tree.yaw, tree.size, 0, false);
+    }
+    this.finishHerds();
 
     // Honey shots.
     const count = Math.min(game.bullets.length, MAX_BULLETS);
@@ -343,26 +329,25 @@ export class BearRenderer3D implements GameRenderer {
   private makeTrees(): void {
     let seed = 5;
     const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-    const kinds = ['🌲', '🌲', '🌳', '🌲', '🍄', '🌿'];
-    for (let i = 0; i < 46; i++) {
-      const icon = kinds[Math.floor(rand() * kinds.length)];
-      const small = icon === '🍄' || icon === '🌿';
-      const sprite = this.makeSprite(icon);
-      const size = small ? 1.2 + rand() * 0.6 : 3.4 + rand() * 2.2;
-      sprite.scale.set(size, size, 1);
+    const kinds = ['pine', 'pine', 'oak', 'pine', 'mushroom', 'mushroom'];
+    for (let i = 0; i < 52; i++) {
+      const key = kinds[Math.floor(rand() * kinds.length)];
+      const small = key === 'mushroom';
       const side = i % 2 ? 1 : -1;
-      sprite.position.x = side * (small ? 10.3 + rand() * 1.5 : 11 + rand() * 7);
-      this.trees.push({ sprite, z: -70 + rand() * 80 });
+      this.trees.push({
+        key,
+        x: side * (small ? 10.3 + rand() * 1.5 : 11 + rand() * 7),
+        z: -70 + rand() * 80,
+        size: small ? 0.9 + rand() * 0.6 : 1.3 + rand() * 0.9,
+        yaw: rand() * Math.PI * 2,
+      });
     }
   }
 
-  /** Moves the ground textures and trees toward the camera as the level scrolls. */
+  /** Moves the ground textures toward the camera as the level scrolls (trees move in draw). */
   private scrollWorld(distance: number): void {
     const units = distance * S;
     for (const texture of this.groundTextures) texture.offset.y = (units / 150) * texture.repeat.y;
-    for (const tree of this.trees) {
-      tree.sprite.position.z = ((((tree.z + units + 70) % 80) + 80) % 80) - 70;
-    }
   }
 
   private makeGate(): { group: THREE.Group; left: THREE.Mesh; right: THREE.Mesh } {
@@ -442,7 +427,7 @@ export class BearRenderer3D implements GameRenderer {
 
     if (game.bears > 0) {
       const depth = Math.min(game.bears, MAX_VISIBLE_BEARS);
-      const at = this.project(toX(game.squadX), 2.4, -Math.sqrt(depth) * 7 * 0.55 * S);
+      const at = this.project(toX(game.squadX), 3.4, -Math.sqrt(depth) * 7 * 0.55 * S - 0.6);
       if (at) {
         ctx.fillStyle = 'rgba(20, 12, 4, 0.7)';
         ctx.beginPath();
@@ -477,6 +462,8 @@ export class BearRenderer3D implements GameRenderer {
     ctx.roundRect(70, 14, Math.max(12, (W - 140) * game.progress), 12, 6);
     ctx.fill();
     this.label(`Level ${game.plan.level}   🪙 ${game.coins}`, W / 2, 40, '#ffe9b0', 12);
+    this.stashFlash = Math.max(0, this.stashFlash - dt);
+    drawStash(ctx, game.stash, this.stashFlash > 0);
   }
 
   /** 3D point → overlay position (game px), with `near` 0 (far) → 1 (at the squad). */
@@ -513,40 +500,51 @@ export class BearRenderer3D implements GameRenderer {
     ctx.fillRect(cx - width / 2, y, width * Math.max(0, ratio), height);
   }
 
-  // --- Sprites -------------------------------------------------------------------------------
+  // --- Models --------------------------------------------------------------------------------
 
-  /** An upright emoji card standing on the ground (its own material, so it can flash). */
-  private makeSprite(icon: string): THREE.Sprite {
-    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.emojiTexture(icon), alphaTest: 0.35 }));
-    sprite.center.set(0.5, 0.08);
-    this.scene.add(sprite);
-    return sprite;
+  /** Adds one instance of a model this frame: position, facing, size, a sway and a hit flash. */
+  private place(key: string, x: number, y: number, z: number, yaw: number, size: number, roll: number, hit: boolean): void {
+    const mesh = this.herd(key);
+    const i = this.used.get(key) ?? 0;
+    if (i >= mesh.instanceMatrix.count) return;
+    this.dummy.position.set(x, y, z);
+    this.dummy.rotation.set(0, yaw, roll);
+    this.dummy.scale.setScalar(size);
+    this.dummy.updateMatrix();
+    mesh.setMatrixAt(i, this.dummy.matrix);
+    mesh.setColorAt(i, hit ? this.hurt : this.white);
+    this.used.set(key, i + 1);
+  }
+
+  /** The instanced mesh for a model kind, made the first time it's needed. */
+  private herd(key: string): THREE.InstancedMesh {
+    let mesh = this.herds.get(key);
+    if (!mesh) {
+      const capacity = key === 'bear' ? MAX_VISIBLE_BEARS : key === 'pot' ? 24 : 400;
+      mesh = new THREE.InstancedMesh(model(key), this.modelMaterial, capacity);
+      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      mesh.setColorAt(0, this.white);
+      mesh.frustumCulled = false;
+      mesh.count = 0;
+      this.scene.add(mesh);
+      this.herds.set(key, mesh);
+      this.used.set(key, 0);
+    }
+    return mesh;
+  }
+
+  /** Shows exactly the instances placed this frame. */
+  private finishHerds(): void {
+    for (const [key, mesh] of this.herds) {
+      mesh.count = this.used.get(key) ?? 0;
+      mesh.instanceMatrix.needsUpdate = true;
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    }
   }
 
   private disposeSprite(sprite: THREE.Sprite): void {
     this.scene.remove(sprite);
     sprite.material.dispose();
-  }
-
-  private tint(sprite: THREE.Sprite, hit: boolean): void {
-    sprite.material.color.setRGB(1, hit ? 0.55 : 1, hit ? 0.55 : 1);
-  }
-
-  private emojiTexture(icon: string): THREE.Texture {
-    let texture = this.textures.get(icon);
-    if (!texture) {
-      const canvas = document.createElement('canvas');
-      canvas.width = canvas.height = 128;
-      const ctx = canvas.getContext('2d')!;
-      ctx.font = '104px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(icon, 64, 72);
-      texture = new THREE.CanvasTexture(canvas);
-      texture.colorSpace = THREE.SRGBColorSpace;
-      this.textures.set(icon, texture);
-    }
-    return texture;
   }
 
   private makeGlowTexture(): THREE.Texture {

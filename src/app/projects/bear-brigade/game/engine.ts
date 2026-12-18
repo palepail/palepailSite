@@ -11,7 +11,7 @@ import {
   Upgrades,
   W,
 } from './content';
-import { LevelPlan, PlanItem, gateIsGood, gateLabel } from './level';
+import { LevelPlan, PlanItem, ResolvedGates, gateIsGood, gateLabel, resolveGates } from './level';
 
 export interface Enemy {
   id: number;
@@ -40,6 +40,9 @@ export interface GateSide {
   shootable: boolean;
   /** Damage soaked toward the next +1. */
   charge: number;
+  /** Damage per +1, and the highest it can be raised to. */
+  step: number;
+  max: number;
 }
 
 export interface Gate {
@@ -73,18 +76,23 @@ export interface Boss {
 export type GameEvent =
   | { type: 'kill'; x: number; y: number; big: boolean }
   | { type: 'bump'; x: number; y: number; lost: number }
+  /** A critter got past the squad: it raided the honey stash and made off with some coins. */
+  | { type: 'leak'; x: number; amount: number; coins: number }
   | { type: 'gate'; x: number; y: number; text: string; good: boolean }
   | { type: 'pot'; x: number; y: number; text: string }
   | { type: 'boss'; name: string }
   | { type: 'won' }
-  | { type: 'lost' };
+  | { type: 'lost'; reason: 'bears' | 'stash' };
 
 const TICK = 1 / 60;
 const BULLET_SPEED = 560;
-/** Damage that raises a shootable gate by 1 (more on later levels). */
-const GATE_STEP = 10;
-/** How high a shot-up gate can go. */
-const GATE_MAX = 6;
+/** Damage that raises a shootable gate by 1, per 8 bears in the squad (more on later levels). */
+const GATE_STEP = 8;
+/** Honey stash lost (percent) per bear a critter would have knocked out, when it slips past. */
+export const LEAK_COST = 4;
+/** Coins a critter that slips past steals, as a multiple of what knocking it out is worth. */
+export const LEAK_THEFT = 3;
+
 /** Base shots per second for each bear. */
 const BASE_FIRE_RATE = 2.4;
 
@@ -98,6 +106,8 @@ export class BearBrigade {
   targetX = W / 2;
   squadX = W / 2;
   bears: number;
+  /** The honey stash behind the squad (percent): critters that slip past raid it. */
+  stash = 100;
   enemies: Enemy[] = [];
   bullets: Bullet[] = [];
   gates: Gate[] = [];
@@ -198,10 +208,11 @@ export class BearBrigade {
     this.movePots(dt);
     this.moveBoss(dt);
 
-    if (this.bears <= 0 && this.state === 'playing') {
-      this.bears = 0;
+    if (this.state === 'playing' && (this.bears <= 0 || this.stash <= 0)) {
       this.state = 'lost';
-      this.events.push({ type: 'lost' });
+      this.events.push({ type: 'lost', reason: this.bears <= 0 ? 'bears' : 'stash' });
+      this.bears = Math.max(0, this.bears);
+      this.stash = Math.max(0, this.stash);
     }
   }
 
@@ -209,8 +220,23 @@ export class BearBrigade {
     if (item.kind === 'wave') {
       for (const e of item.enemies) this.spawnEnemy(e.key, e.x, -20 - e.dy);
     } else if (item.kind === 'gates') {
-      const side = (op: GateOp, shootable: boolean): GateSide => ({ op: { ...op }, shootable, charge: 0 });
-      this.gates.push({ id: this.nextId++, y: -30, left: side(item.left, item.leftShootable), right: side(item.right, item.rightShootable) });
+      // Numbers come from the squad's size now, so both sides stay a close call.
+      const gates: ResolvedGates = 'style' in item ? resolveGates(item.style, item.rolls, this.bears, item.flip, this.plan.level) : item;
+      // Shooting a gate up costs more the bigger the squad doing the shooting.
+      const step = (GATE_STEP + 4 * (this.plan.level - 1)) * Math.max(1, this.bears / 8);
+      const side = (op: GateOp, shootable: boolean, max?: number): GateSide => ({
+        op: { ...op },
+        shootable,
+        charge: 0,
+        step,
+        max: max ?? Math.max(4, Math.round(this.bears * 0.6)),
+      });
+      this.gates.push({
+        id: this.nextId++,
+        y: -30,
+        left: side(gates.left, gates.leftShootable, gates.leftMax),
+        right: side(gates.right, gates.rightShootable, gates.rightMax),
+      });
     } else {
       this.pots.push({ id: this.nextId++, x: item.x, y: -30, hp: item.hp, maxHp: item.hp, reward: item.reward, flash: 0 });
     }
@@ -268,11 +294,9 @@ export class BearBrigade {
       if (Math.abs(b.y - gate.y) > 16) continue;
       const side = b.x < W / 2 ? gate.left : gate.right;
       if (!side.shootable || side.op.kind !== 'add') continue;
-      const step = GATE_STEP + 4 * (this.plan.level - 1);
-      const max = GATE_MAX + 2 * this.plan.level;
       side.charge += b.damage;
-      while (side.charge >= step && side.op.value < max) {
-        side.charge -= step;
+      while (side.charge >= side.step && side.op.value < side.max) {
+        side.charge -= side.step;
         side.op.value++;
       }
       return true;
@@ -358,6 +382,14 @@ export class BearBrigade {
         const lost = Math.min(this.bears, e.kind.power);
         this.bears -= lost;
         this.events.push({ type: 'bump', x: e.x, y: e.y, lost });
+        e.hp = -1e9;
+      } else if (e.y - e.kind.radius > SQUAD_Y + 24) {
+        // Slipped past the squad: it raids the honey stash and steals coins on its way out.
+        const amount = e.kind.power * LEAK_COST;
+        const coins = Math.min(this.coins, e.kind.coins * LEAK_THEFT);
+        this.stash -= amount;
+        this.coins -= coins;
+        this.events.push({ type: 'leak', x: e.x, amount, coins });
         e.hp = -1e9;
       }
     }

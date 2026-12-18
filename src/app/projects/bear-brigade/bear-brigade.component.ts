@@ -53,7 +53,7 @@ export class BearBrigadeComponent implements AfterViewInit, OnDestroy {
   readonly screen = signal<Screen>('menu');
   readonly save = signal<Save>(this.load());
   /** Coins and kills from the run that just ended. */
-  readonly result = signal<{ coins: number; kills: number; level: number } | null>(null);
+  readonly result = signal<{ coins: number; kills: number; level: number; raided: boolean } | null>(null);
   readonly upgradeList = Object.values(UPGRADES);
   readonly critters = Object.values(ENEMIES);
 
@@ -145,7 +145,7 @@ export class BearBrigadeComponent implements AfterViewInit, OnDestroy {
     const save = this.save();
     const level = won ? save.level + 1 : save.level;
     this.store({ ...save, coins: save.coins + game.coins, level, best: Math.max(save.best, level) });
-    this.result.set({ coins: game.coins, kills: game.kills, level: game.plan.level });
+    this.result.set({ coins: game.coins, kills: game.kills, level: game.plan.level, raided: game.stash <= 0 });
     this.screen.set(won ? 'won' : 'lost');
   }
 

@@ -1,6 +1,6 @@
 import { BOSSES, SQUAD_Y, Upgrades, W } from './content';
 import { BearBrigade } from './engine';
-import { LevelPlan, gateIsGood, gateLabel, planLevel } from './level';
+import { LevelPlan, gateIsGood, gateLabel, planLevel, resolveGates } from './level';
 
 const NO_UPGRADES: Upgrades = { bears: 0, damage: 0, rate: 0 };
 
@@ -29,6 +29,35 @@ describe('Bear Brigade level plans', () => {
     const at = plan.items.map((i) => i.at);
     expect(at).toEqual([...at].sort((a, b) => a - b));
     expect(at[at.length - 1]).toBeLessThan(plan.length);
+  });
+
+  it('make gate choices that are never a near-tie, scaled to the squad', () => {
+    let leftBetter = 0;
+    let rightBetter = 0;
+    for (const bears of [8, 30, 120]) {
+      for (let i = 0; i < 200; i++) {
+        const rolls = [(i * 0.618) % 1, (i * 0.37) % 1, (i * 0.11) % 1];
+        // ×2 against +N: N is the squad size scaled by 0.65–0.88 or 1.12–1.4.
+        const g = resolveGates('addMul', rolls, bears);
+        expect(g.left).toEqual({ kind: 'mul', value: 2 });
+        const ratio = (g.right as { value: number }).value / Math.max(5, bears);
+        expect(ratio < 0.92 || ratio > 1.08).toBe(true);
+        expect(ratio).toBeGreaterThan(0.5);
+        expect(ratio).toBeLessThan(1.5);
+        if (ratio < 1) leftBetter++;
+        else rightBetter++;
+      }
+    }
+    // Either side can be the better one.
+    expect(leftBetter).toBeGreaterThan(100);
+    expect(rightBetter).toBeGreaterThan(100);
+    // Flipping swaps the sides; shoot-up gates have a cap above the sure side.
+    const shoot = resolveGates('shoot', [0.2, 0.5, 0.5], 40, true);
+    expect(shoot.leftShootable).toBe(true);
+    expect(shoot.leftMax).toBeGreaterThan((shoot.right as { value: number }).value);
+    // Plans hold the style; the numbers come later from the live squad.
+    const gates = planLevel(2).items.filter((i) => i.kind === 'gates');
+    expect(gates.every((g) => 'style' in g)).toBe(true);
   });
 
   it('label gates', () => {
@@ -131,6 +160,25 @@ describe('Bear Brigade engine', () => {
     events = lose.step(1 / 60).map((e) => e.type);
     expect(events).toContain('lost');
     expect(lose.state).toBe('lost');
+  });
+
+  it('critters that slip past raid the honey stash, and an empty stash loses the level', () => {
+    const game = new BearBrigade(emptyPlan(), NO_UPGRADES);
+    game.targetX = 0;
+    for (let i = 0; i < 30; i++) game.step(1 / 60);
+    game.coins = 20;
+    // A badger well clear of the squad, just past its line: it takes 16% of the stash and
+    // steals 3× its 4-coin bounty.
+    game['spawnEnemy']('badger', W - 20, SQUAD_Y + 60);
+    const events = game.step(1 / 60);
+    expect(events).toContainEqual(expect.objectContaining({ type: 'leak', amount: 16, coins: 12 }));
+    expect(game.stash).toBe(84);
+    expect(game.coins).toBe(8);
+    expect(game.bears).toBe(5);
+    game.stash = 4;
+    game['spawnEnemy']('squirrel', W - 20, SQUAD_Y + 60);
+    expect(game.step(1 / 60)).toContainEqual({ type: 'lost', reason: 'stash' });
+    expect(game.state).toBe('lost');
   });
 
   it('bears beyond the ones on screen make each shot hit harder', () => {

@@ -30,6 +30,7 @@ export class BearRenderer implements GameRenderer {
   private puffs: Puff[] = [];
   private texts: FloatText[] = [];
   private shake = 0;
+  private stashFlash = 0;
   private scale = 1;
 
   constructor(private readonly ctx: CanvasRenderingContext2D) {}
@@ -71,6 +72,9 @@ export class BearRenderer implements GameRenderer {
         this.shake = Math.max(this.shake, 0.2);
       } else if (e.type === 'gate') {
         this.texts.push({ x: e.x, y: e.y, age: 0, text: e.text, color: e.good ? '#7fd3ff' : '#ff7b84' });
+      } else if (e.type === 'leak') {
+        this.texts.push({ x: e.x, y: H - 60, age: 0, text: `-${e.amount}% 🍯` + (e.coins ? `  -${e.coins} 🪙` : ''), color: '#ff9a3c' });
+        this.stashFlash = 0.4;
       } else if (e.type === 'pot') {
         this.puffs.push({ x: e.x, y: e.y, age: 0, life: 0.5, color: '#ffc23d', size: 40 });
         this.texts.push({ x: e.x, y: e.y - 14, age: 0, text: e.text, color: '#ffd45e' });
@@ -260,6 +264,8 @@ export class BearRenderer implements GameRenderer {
     ctx.roundRect(x, 14, Math.max(12, w * game.progress), 12, 6);
     ctx.fill();
     this.label(`Level ${game.plan.level}   🪙 ${game.coins}`, W / 2, 40, '#ffe9b0', 12);
+    this.stashFlash = Math.max(0, this.stashFlash - 1 / 60);
+    drawStash(ctx, game.stash, this.stashFlash > 0);
   }
 
   // --- Helpers -------------------------------------------------------------------------------
@@ -313,4 +319,28 @@ export class BearRenderer implements GameRenderer {
     const half = sprite.width / 4;
     ctx.drawImage(sprite, x - half, y - half, half * 2, half * 2);
   }
+}
+
+/** The honey stash bar along the bottom of the screen: critters that slip past raid it. */
+export function drawStash(ctx: CanvasRenderingContext2D, stash: number, flash: boolean): void {
+  const x = 60;
+  const w = W - 120;
+  const y = H - 24;
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, 12, 6);
+  ctx.fill();
+  ctx.fillStyle = flash ? '#ff5a4e' : stash > 35 ? '#ffc23d' : '#ff8a3c';
+  ctx.beginPath();
+  ctx.roundRect(x, y, Math.max(0, (w * stash) / 100), 12, 6);
+  ctx.fill();
+  ctx.font = '800 11px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = 'rgba(0, 0, 0, 0.6)';
+  const text = `🍯 Honey stash ${Math.ceil(stash)}%`;
+  ctx.strokeText(text, W / 2, y - 9);
+  ctx.fillStyle = '#ffe9b0';
+  ctx.fillText(text, W / 2, y - 9);
 }

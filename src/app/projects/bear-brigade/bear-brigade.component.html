@@ -86,7 +86,10 @@
         @case ('lost') {
           <div class="bb-overlay">
             <div class="bb-panel">
-              <h2 class="bb-title">The brigade fell</h2>
+              <h2 class="bb-title">{{ result()?.raided ? 'The stash was raided' : 'The brigade fell' }}</h2>
+              @if (result()?.raided) {
+                <p class="bb-sub">Too many critters slipped past your squad.</p>
+              }
               <p class="bb-sub">{{ result()?.kills }} critters routed · 🪙 {{ result()?.coins }} kept</p>
               <button type="button" class="bb-play" (click)="play()">Try again</button>
               <button type="button" class="bb-link" (click)="toMenu()">Upgrades</button>
@@ -103,6 +106,7 @@
         <li><strong>Gates:</strong> pass through a side to apply it. Blue helps, red hurts; shoot a ⬆ gate to raise its number.</li>
         <li><strong>Honey pots:</strong> break them open for bears, damage, fire rate or a spread shot.</li>
         <li><strong>Critters</strong> that reach your squad knock bears out. Big ones knock out more.</li>
+        <li><strong>Honey stash:</strong> critters that slip past raid it and steal some of your coins. Empty the stash and the level is lost.</li>
         <li><strong>Bosses</strong> call in reinforcements. Bring them down before they reach you.</li>
         <li><strong>Pause:</strong> Esc or P.</li>
       </ul>
