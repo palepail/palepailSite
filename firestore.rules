@@ -74,5 +74,37 @@ service cloud.firestore {
       allow update: if request.resource.data.diff(resource.data).affectedKeys().hasOnly(['playerName']) &&
                     validName(request.resource.data.playerName);
     }
+
+    // Emberwick arena: a snapshot of a player's build that other players later fight. Only
+    // content ids and grid positions are stored; the game rebuilds every stat from its own data
+    // and discards snapshots that don't describe a legal backpack.
+    match /EmberwickGhosts/{entry} {
+      allow read: if true;
+      allow create: if request.resource.data.keys().hasOnly([
+                      'v', 'name', 'heroId', 'round', 'wins', 'items', 'boons', 'rand', 'date']) &&
+                    request.resource.data.keys().hasAll([
+                      'v', 'name', 'heroId', 'round', 'wins', 'items', 'boons', 'rand', 'date']) &&
+                    request.resource.data.v == 1 &&
+                    request.resource.data.name is string &&
+                    request.resource.data.name.size() > 0 &&
+                    request.resource.data.name.size() <= 16 &&
+                    request.resource.data.heroId in
+                      ['warden', 'apothecary', 'pyre', 'duelist', 'countess', 'tinker'] &&
+                    request.resource.data.round is int &&
+                    request.resource.data.round >= 1 &&
+                    request.resource.data.round <= 999 &&
+                    request.resource.data.wins is int &&
+                    request.resource.data.wins >= 0 &&
+                    request.resource.data.wins <= 999 &&
+                    request.resource.data.items is list &&
+                    request.resource.data.items.size() >= 1 &&
+                    request.resource.data.items.size() <= 35 &&
+                    request.resource.data.boons is list &&
+                    request.resource.data.boons.size() <= 12 &&
+                    request.resource.data.rand is number &&
+                    request.resource.data.rand >= 0 &&
+                    request.resource.data.rand <= 1 &&
+                    request.resource.data.date is timestamp;
+    }
   }
 }

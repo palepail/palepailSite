@@ -46,6 +46,14 @@
           "status": [{ "name": "In Development" }]
         },
         {
+          "title": "Emberwick",
+          "description": "Autobattler roguelite: fill a backpack with synergising gear, fight by candlelight, and face other players' builds",
+          "technologies": ["Angular", "Three.js", "WebGL", "Firebase"],
+          "image": "/resources/images/projects/emberwick/preview.svg",
+          "link": "/arcade/emberwick",
+          "status": [{ "name": "In Development" }]
+        },
+        {
           "title": "Minecraft World Map",
           "description": "Interactive 3D map of the known world on our Minecraft Bedrock server",
           "technologies": ["Angular", "BlueMap", "Chunker", "Firebase"],

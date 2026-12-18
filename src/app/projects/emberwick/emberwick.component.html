@@ -1,0 +1,605 @@
+<div class="ew" [class.fs]="isFullscreen" (contextmenu)="onContext($event)">
+  <div class="stage" #stage>
+    <canvas #canvas class="scene"></canvas>
+    <div class="floaters" #floaters></div>
+
+    <!-- ===================================================================== utility corner -->
+    <div class="corner">
+      @if (screen !== 'title') {
+        <button class="chip" type="button" (click)="toTitle()" title="Save and return to the title">Menu</button>
+      } @else {
+        <a class="chip" routerLink="/projects">Back</a>
+      }
+      <button class="chip" type="button" (click)="showHelp = true">Rules</button>
+      <button class="chip" type="button" (click)="toggleMute()">{{ profile.muted ? 'Sound off' : 'Sound on' }}</button>
+      <button class="chip" type="button" (click)="toggleQuality()" title="Rendering quality">{{ profile.quality === 'high' ? 'Fine' : 'Fast' }}</button>
+      <button class="chip" type="button" (click)="toggleFullscreen()">{{ isFullscreen ? 'Window' : 'Full' }}</button>
+    </div>
+
+    @if (webglError) {
+      <div class="veil"><div class="sheet"><h2>No light to see by</h2><p>{{ webglError }}</p></div></div>
+    }
+
+    <!-- ============================================================================== title -->
+    @if (screen === 'title') {
+      <div class="title">
+        <div class="logo">
+          <span class="logo-flame" [innerHTML]="icon('ui', 'hero')"></span>
+          <h1>Emberwick</h1>
+          <p class="tag">Carry the light down. Everything in the dark wants it.</p>
+        </div>
+        <div class="menu">
+          @if (savedRun) {
+            <button class="btn big" type="button" (click)="continueRun()">
+              Continue
+              <small>{{ hero(savedRun.heroId).name }} · {{ savedRun.mode === 'arena' ? 'bout' : 'round' }} {{ savedRun.round }}</small>
+            </button>
+          }
+          <button class="btn big" type="button" (click)="pickMode('descent')">
+            The Descent
+            <small>Twenty rooms. A boss every fifth.</small>
+          </button>
+          <button class="btn big" type="button" (click)="pickMode('arena')">
+            The Rival Fire
+            <small>Fight builds other players left behind.</small>
+          </button>
+        </div>
+        <div class="record">
+          <span>Deepest room <b>{{ profile.bestRound }}</b></span>
+          <span>Bosses felled <b>{{ profile.bossKills }}</b></span>
+          <span>Rivals beaten <b>{{ profile.pvpWins }}</b></span>
+        </div>
+      </div>
+    }
+
+    <!-- ======================================================================== hero select -->
+    @if (screen === 'heroes') {
+      <div class="heroes">
+        <div class="hero-card panel">
+          <div class="eyebrow">{{ pendingMode === 'arena' ? 'The Rival Fire' : 'The Descent' }}</div>
+          <h2>{{ selectedHero.title }}</h2>
+          <div class="specialty">{{ selectedHero.specialty }}</div>
+          @if (isUnlocked(selectedHero)) {
+            <p class="bio">{{ selectedHero.bio }}</p>
+            <div class="stat-row">
+              @for (s of statRows(selectedHero.stats); track s.key) {
+                <span class="stat" [title]="s.help"><b>{{ s.value }}</b> {{ s.label }}</span>
+              }
+            </div>
+            <div class="passive">
+              <div class="passive-name">{{ selectedHero.passive.name }}</div>
+              <div class="rules" [innerHTML]="rich(selectedHero.passive.text)"></div>
+            </div>
+            <div class="starts">
+              <span class="eyebrow">Starts with</span>
+              @for (id of selectedHero.startItems; track id) {
+                <button class="mini-item" type="button" [style.--accent]="itemAccent(item(id))" (click)="inspectItem(id, 'view')">
+                  <span class="ico" [innerHTML]="icon('item', id)"></span>{{ item(id).name }}
+                </button>
+              }
+            </div>
+            <label class="name-field">
+              <span class="eyebrow">Your name</span>
+              <input type="text" maxlength="16" [(ngModel)]="nameInput" [placeholder]="selectedHero.name" autocomplete="off" />
+            </label>
+            <button class="btn primary" type="button" (click)="beginRun()">Light the wick</button>
+          } @else {
+            <p class="bio locked-text">Still in the dark.</p>
+            <p class="unlock">{{ selectedHero.unlock?.text }}</p>
+          }
+        </div>
+        <div class="hero-strip">
+          @for (h of heroes; track h.id; let i = $index) {
+            <button class="hero-tab" type="button" [class.on]="i === heroIndex" [class.locked]="!isUnlocked(h)" (click)="chooseHero(i)">
+              <span class="hero-tab-name">{{ h.name }}</span>
+              <span class="hero-tab-sub">{{ isUnlocked(h) ? h.specialty : 'Locked' }}</span>
+            </button>
+          }
+        </div>
+      </div>
+    }
+
+    <!-- =============================================================================== shop -->
+    @if (screen === 'shop' && run; as r) {
+      <div class="topbar">
+        <div class="tb-round">
+          <span class="eyebrow">{{ r.mode === 'arena' ? 'The Rival Fire' : 'The Descent' }}</span>
+          <b>{{ roundLabel }}</b>
+        </div>
+        <div class="tb-lives" title="Lives">
+          @for (lit of livesArr; track $index) {
+            <span class="life" [class.out]="!lit"></span>
+          }
+        </div>
+        @if (r.mode === 'arena') {
+          <div class="tb-wins">{{ r.wins }} / {{ econ.arenaWins }} wins</div>
+        }
+        <div class="tb-gold" title="Gold"><span class="coin"></span>{{ r.gold }}</div>
+      </div>
+
+      <div class="shop-left">
+        <div class="panel build">
+          <div class="build-head">
+            <b>{{ hero(r.heroId).name }}</b>
+            <button class="link" type="button" (click)="inspectUnit(playerBuildForInspect())">details</button>
+          </div>
+          <div class="stat-row">
+            @for (s of statRows(playerStats); track s.key) {
+              <span class="stat" [title]="s.help"><b>{{ s.value }}</b> {{ s.label }}</span>
+            }
+          </div>
+          @if (setProg.length) {
+            <div class="sets">
+              @for (p of setProg; track p.set.id) {
+                <button class="set-pill" type="button" [class.lit]="p.reached > 0" [style.--accent]="p.set.color" (click)="inspectSet(p)">
+                  <span class="ico" [innerHTML]="icon('set', p.set.id)"></span>
+                  {{ p.set.name }} <b>{{ p.count }}{{ p.next ? '/' + p.next : '' }}</b>
+                </button>
+              }
+            </div>
+          }
+          @if (r.boons.length) {
+            <div class="boons">
+              @for (b of r.boons; track b) {
+                <button class="boon-dot" type="button" (click)="inspectBoon(b)" [title]="boon(b).name"><span class="ico" [innerHTML]="icon('boon', b)"></span></button>
+              }
+            </div>
+          }
+        </div>
+      </div>
+
+      <div class="shop-main">
+        <!-- the coming fight -->
+        <div class="panel next" [class.boss]="bossSoon">
+          <div class="next-text">
+            <span class="eyebrow">{{ bossSoon ? 'Boss' : 'Next' }}</span>
+            <b>{{ nextTitle }}</b>
+          </div>
+          <div class="next-foes">
+            @if (r.mode === 'descent') {
+              @for (f of nextFoes; track $index) {
+                <button class="foe-chip" type="button" (click)="inspectUnit(f)">{{ f.name }}</button>
+              }
+            } @else if (opponent; as o) {
+              <button class="foe-chip" type="button" (click)="inspectOpponent()">{{ o.name }} · {{ hero(o.heroId).name }}</button>
+              <span class="dim">{{ opponentIsPlayer ? 'a player’s build' : 'a wandering light' }}</span>
+            } @else {
+              <span class="dim">Looking for a rival…</span>
+            }
+          </div>
+          <button class="btn primary fight" type="button" (click)="startFight()">Fight</button>
+        </div>
+
+        <!-- offers -->
+        <div class="panel offers-panel">
+          <div class="offers">
+            @for (o of r.shop; track o.key) {
+              @if (item(o.id); as d) {
+                <div
+                  class="offer r-{{ d.rarity }}"
+                  [class.sold]="o.sold"
+                  [class.frozen]="o.frozen"
+                  [class.poor]="!o.sold && o.price > r.gold"
+                  [class.sel]="inspect?.kind === 'item' && $any(inspect).key === o.key"
+                  [style.--accent]="itemAccent(d)"
+                  (pointerdown)="!o.sold && dragStart($event, 'shop', o.id, -1, o.key, false)"
+                  (dblclick)="!o.sold && buyOffer(o.key)"
+                >
+                  <span class="offer-ico ico" [innerHTML]="icon('item', d.id)"></span>
+                  <span class="offer-name">{{ d.name }}</span>
+                  <span class="offer-meta">
+                    <span class="shape" [style.--w]="d.size[0]" [style.--h]="d.size[1]"></span>
+                    @if (o.sold) {
+                      <span class="price">sold</span>
+                    } @else {
+                      <span class="price" [class.sale]="o.sale"><span class="coin"></span>{{ o.price }}</span>
+                    }
+                  </span>
+                  @if (o.frozen) {
+                    <span class="held">held</span>
+                  }
+                </div>
+              }
+            }
+          </div>
+          <div class="offers-foot">
+            <button class="btn" type="button" (click)="doReroll()" [disabled]="r.gold < rerollPrice">Reroll <span class="coin"></span>{{ rerollPrice }}</button>
+            <span class="dim hint">Drag an item into your backpack to buy it. Double-click buys too. <kbd>R</kbd> rotates.</span>
+          </div>
+        </div>
+
+        <!-- backpack -->
+        <div class="pack-row">
+          <div class="panel pack-panel">
+            <div class="grid" #grid [class.dragging]="drag?.active">
+              @for (c of cellList; track c.i) {
+                <div
+                  class="cell s-{{ cellState(c.i, c.x, c.y) }}"
+                  [class.hot]="dragCells.has(c.i)"
+                  [class.bad]="dragCells.has(c.i) && !drag?.valid"
+                  [style.--x]="c.x"
+                  [style.--y]="c.y"
+                  (click)="clickCell(c.x, c.y)"
+                >
+                  @if (cellState(c.i, c.x, c.y) === 'buy') {
+                    <span class="cell-buy" [class.poor]="r.gold < cellPrice">+<small>{{ cellPrice }}</small></span>
+                  }
+                </div>
+              }
+              @for (it of r.items; track it.uid) {
+                @if (item(it.id); as d) {
+                  <div
+                    class="pitem r-{{ d.rarity }}"
+                    [class.ghosted]="drag?.active && drag?.uid === it.uid"
+                    [class.sel]="inspect?.kind === 'item' && $any(inspect).uid === it.uid"
+                    [style.--x]="it.x"
+                    [style.--y]="it.y"
+                    [style.--w]="dims(it.id, it.rot)[0]"
+                    [style.--h]="dims(it.id, it.rot)[1]"
+                    [style.--accent]="itemAccent(d)"
+                    [title]="d.name"
+                    (pointerdown)="dragStart($event, 'pack', it.id, it.uid, -1, it.rot)"
+                  >
+                    <span class="ico" [innerHTML]="icon('item', d.id)"></span>
+                    @if (d.cooldown) {
+                      <span class="cd-tag">{{ d.cooldown }}s</span>
+                    }
+                  </div>
+                }
+              }
+            </div>
+          </div>
+          <div class="side-col">
+            <div class="panel bench" data-drop="bench" [class.hot]="drag?.over === 'bench'">
+              <span class="eyebrow">Bench</span>
+              <div class="bench-slots">
+                @for (b of r.bench; track b.uid) {
+                  @if (item(b.id); as d) {
+                    <div class="bitem r-{{ d.rarity }}" [style.--accent]="itemAccent(d)" [title]="d.name" (pointerdown)="dragStart($event, 'bench', b.id, b.uid, -1, false)">
+                      <span class="ico" [innerHTML]="icon('item', d.id)"></span>
+                    </div>
+                  }
+                }
+                @if (!r.bench.length) {
+                  <span class="dim small">Benched items do not fight.</span>
+                }
+              </div>
+            </div>
+            <div class="panel sell" data-drop="sell" [class.hot]="drag?.over === 'sell'">
+              <span class="eyebrow">Sell</span>
+              <span class="dim small">Drop here for half price.</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    }
+
+    <!-- ====================================================================== inspect panel -->
+    @if (inspect; as ins) {
+      @if (screen === 'shop' || screen === 'heroes' || screen === 'boon') {
+        <div class="inspect panel" [class.left]="screen === 'heroes'">
+          <button class="x" type="button" (click)="inspect = null" aria-label="Close">×</button>
+          @switch (ins.kind) {
+            @case ('item') {
+              <div class="card-head" [style.--accent]="itemAccent(ins.def)">
+                <span class="ico big" [innerHTML]="icon('item', ins.def.id)"></span>
+                <div>
+                  <h3 class="r-{{ ins.def.rarity }}">{{ ins.def.name }}</h3>
+                  <div class="sub">{{ ins.def.rarity }} {{ ins.def.kind }} · {{ ins.def.size[0] }}×{{ ins.def.size[1] }}@if (ins.def.cooldown) { · every {{ ins.def.cooldown }}s }</div>
+                </div>
+              </div>
+              @if (statBits(ins.def.stats).length) {
+                <div class="bits">@for (b of statBits(ins.def.stats); track b) {<span>{{ b }}</span>}</div>
+              }
+              <div class="rules" [innerHTML]="rich(ins.def.text)"></div>
+              @if (ins.def.sets.length) {
+                <div class="tags">
+                  @for (s of ins.def.sets; track s) {
+                    <button class="set-pill lit" type="button" [style.--accent]="setColor(s)" (click)="inspectSetById(s)"><span class="ico" [innerHTML]="icon('set', s)"></span>{{ setName(s) }}</button>
+                  }
+                </div>
+              }
+              @if (ins.def.flavor) {
+                <p class="flavor">{{ ins.def.flavor }}</p>
+              }
+              @if (screen === 'shop' && run) {
+                <div class="actions">
+                  @if (ins.where === 'shop') {
+                    <button class="btn primary" type="button" (click)="buyOffer(ins.key)" [disabled]="run.gold < offerPrice(ins.key)">Buy <span class="coin"></span>{{ offerPrice(ins.key) }}</button>
+                    <button class="btn" type="button" (click)="freeze(ins.key)">{{ offerFrozen(ins.key) ? 'Release' : 'Hold' }}</button>
+                  }
+                  @if (ins.where === 'pack') {
+                    @if (ins.def.size[0] !== ins.def.size[1]) {
+                      <button class="btn" type="button" (click)="rotateItem(ins.uid)">Rotate</button>
+                    }
+                    <button class="btn" type="button" (click)="stashItem(ins.uid)">Bench</button>
+                  }
+                  @if (ins.where === 'bench') {
+                    <button class="btn" type="button" (click)="autoPlace(ins.uid)">Pack</button>
+                  }
+                  @if (ins.where === 'pack' || ins.where === 'bench') {
+                    <button class="btn" type="button" (click)="sellItem(ins.uid)">Sell <span class="coin"></span>{{ sellPrice(ins.def.id) }}</button>
+                  }
+                </div>
+              }
+            }
+            @case ('boon') {
+              <div class="card-head">
+                <span class="ico big" [innerHTML]="icon('boon', ins.def.id)"></span>
+                <div><h3>{{ ins.def.name }}</h3><div class="sub">boon · takes no space</div></div>
+              </div>
+              <div class="rules" [innerHTML]="rich(ins.def.text)"></div>
+              @if (ins.def.flavor) {<p class="flavor">{{ ins.def.flavor }}</p>}
+            }
+            @case ('set') {
+              <div class="card-head" [style.--accent]="ins.prog.set.color">
+                <span class="ico big" [innerHTML]="icon('set', ins.prog.set.id)"></span>
+                <div><h3>{{ ins.prog.set.name }}</h3><div class="sub">set · {{ ins.prog.count }} carried</div></div>
+              </div>
+              <p class="flavor">{{ ins.prog.set.blurb }}</p>
+              @for (t of ins.prog.set.tiers; track t.count) {
+                <div class="tier" [class.on]="ins.prog.count >= t.count">
+                  <b>{{ t.count }}</b>
+                  <div>
+                    @if (statBits(t.stats).length) {<div class="bits">@for (b of statBits(t.stats); track b) {<span>{{ b }}</span>}</div>}
+                    <div class="rules" [innerHTML]="rich(t.text)"></div>
+                  </div>
+                </div>
+              }
+            }
+            @case ('unit') {
+              <div class="card-head">
+                <div><h3>{{ ins.build.name }}</h3><div class="sub">{{ ins.build.boss ? 'boss' : 'combatant' }}</div></div>
+              </div>
+              <div class="stat-row">
+                @for (s of statRows(ins.stats); track s.key) {
+                  <span class="stat" [title]="s.help"><b>{{ s.value }}</b> {{ s.label }}</span>
+                }
+              </div>
+              @for (a of ins.abilities; track $index) {
+                <div class="ability">
+                  <b>{{ a.name }}</b>@if (a.cooldown) {<span class="dim"> · every {{ a.cooldown }}s</span>}
+                  <div class="rules" [innerHTML]="rich(a.text)"></div>
+                </div>
+              }
+            }
+          }
+        </div>
+      }
+    }
+
+    <!-- ============================================================================= battle -->
+    @if (screen === 'battle' && battle; as b) {
+      <div class="plates">
+        @for (u of b.units; track u.uid) {
+          <div class="plate" [id]="'ew-plate-' + u.uid" [class.foe]="u.side === 1" [class.boss]="u.build.boss">
+            <div class="plate-name">{{ u.build.name }}</div>
+            <div class="hp">
+              <div class="hp-fill" [style.width.%]="(u.hp / u.stats.maxHp) * 100"></div>
+              @if (u.status.barrier > 0) {
+                <div class="hp-barrier" [style.width.%]="(u.status.barrier / u.stats.maxHp) * 100 > 100 ? 100 : (u.status.barrier / u.stats.maxHp) * 100"></div>
+              }
+              <span class="hp-num">{{ u.hp | number: '1.0-0' }}@if (u.status.barrier > 0) {<i> +{{ u.status.barrier | number: '1.0-0' }}</i>}</span>
+            </div>
+            <div class="statuses">
+              @for (s of activeStatuses(u); track s.id) {
+                <span class="st st-{{ s.id }} {{ statusInfo[s.id].kind }}" [title]="statusInfo[s.id].name + ': ' + statusInfo[s.id].desc" [style.--accent]="statusInfo[s.id].color">
+                  <span class="ico" [innerHTML]="icon('status', s.id)"></span>{{ s.n }}
+                </span>
+              }
+            </div>
+            @if (cooldownSources(u).length) {
+              <div class="abil">
+                @for (s of cooldownSources(u); track s.source.key) {
+                  <span class="abil-chip" [id]="'ew-src-' + u.uid + '-' + s.source.key" [title]="s.source.name" [style.--cd]="s.charge / (s.source.cooldown || 1)">
+                    <span class="ico" [innerHTML]="srcIcon(s)"></span>
+                  </span>
+                }
+              </div>
+            }
+          </div>
+        }
+      </div>
+
+      @if (banner) {
+        <div class="banner" [class.boss]="fightPhase === 'intro'">{{ banner }}</div>
+      }
+
+      <div class="battle-top">
+        <div class="tb-round"><span class="eyebrow">{{ run?.mode === 'arena' ? 'The Rival Fire' : 'The Descent' }}</span><b>{{ roundLabel }}</b></div>
+        <div class="clock" [class.late]="b.fatigueLevel > 0">{{ b.time | number: '1.0-0' }}s</div>
+      </div>
+
+      <div class="battle-bottom">
+        @if (run; as r) {
+          <div class="mini-pack mine">
+            <div class="mini-grid">
+              @for (it of r.items; track it.uid) {
+                @if (item(it.id); as d) {
+                  <div
+                    class="mitem r-{{ d.rarity }}"
+                    [id]="'ew-src-0-item:' + it.uid"
+                    [style.--x]="it.x"
+                    [style.--y]="it.y"
+                    [style.--w]="dims(it.id, it.rot)[0]"
+                    [style.--h]="dims(it.id, it.rot)[1]"
+                    [style.--accent]="itemAccent(d)"
+                    [style.--cd]="chargeOf(playerSrc, it.uid)"
+                    [class.passive]="!d.cooldown"
+                    [title]="d.name"
+                  >
+                    <span class="ico" [innerHTML]="icon('item', d.id)"></span>
+                    @if (d.cooldown) {<span class="sweep"></span>}
+                  </div>
+                }
+              }
+            </div>
+          </div>
+        }
+        <div class="battle-ctl">
+          @for (s of speeds; track s) {
+            <button class="chip" type="button" [class.on]="profile.speed === s" (click)="setSpeed(s)">{{ s }}×</button>
+          }
+          <button class="chip" type="button" (click)="skipFight()">Skip</button>
+        </div>
+        @if (foeGhost; as g) {
+          <div class="mini-pack theirs">
+            <div class="mini-grid">
+              @for (it of g.items; track $index; let n = $index) {
+                @if (item(it.id); as d) {
+                  <div
+                    class="mitem r-{{ d.rarity }}"
+                    [id]="'ew-src-10-item:' + (n + 1)"
+                    [style.--x]="it.x"
+                    [style.--y]="it.y"
+                    [style.--w]="dims(it.id, it.rot)[0]"
+                    [style.--h]="dims(it.id, it.rot)[1]"
+                    [style.--accent]="itemAccent(d)"
+                    [style.--cd]="chargeOf(foeSrc, n + 1)"
+                    [class.passive]="!d.cooldown"
+                    [title]="d.name"
+                  >
+                    <span class="ico" [innerHTML]="icon('item', d.id)"></span>
+                    @if (d.cooldown) {<span class="sweep"></span>}
+                  </div>
+                }
+              }
+            </div>
+          </div>
+        } @else {
+          <div class="mini-pack spacer"></div>
+        }
+      </div>
+
+      @if (result; as res) {
+        <div class="veil soft">
+          <div class="sheet result" [class.won]="res.won">
+            <div class="eyebrow">{{ roundLabelFor(res) }}</div>
+            <h2>{{ res.won ? 'The light holds' : 'Snuffed' }}</h2>
+            <p class="dim">{{ res.won ? 'You outlasted' : 'You fell to' }} {{ res.foe }} in {{ res.time }}s.</p>
+            <div class="spoils">
+              <span><span class="coin"></span>+{{ res.outcome.gold }} gold</span>
+              @if (res.outcome.lifeLost) {<span class="lost">−1 life</span>}
+            </div>
+            @if (res.top.length) {
+              <div class="tally">
+                <span class="eyebrow">What did the work</span>
+                @for (t of res.top; track t.name) {
+                  <div class="tally-row">
+                    <span class="ico" [innerHTML]="icon(t.kind, t.id)"></span>
+                    <span class="tally-name">{{ t.name }}</span>
+                    <span class="tally-bar"><i [style.width.%]="t.pct"></i></span>
+                    <b>{{ t.amount }}</b>
+                  </div>
+                }
+              </div>
+            }
+            @if (res.outcome.victory && !res.outcome.runOver) {
+              <p class="flavor">The last room is lit. There is more dark below, if you want it.</p>
+              <div class="actions">
+                <button class="btn primary" type="button" (click)="afterResult()">Keep descending</button>
+                <button class="btn" type="button" (click)="retire()">Rest here</button>
+              </div>
+            } @else {
+              <div class="actions">
+                <button class="btn primary" type="button" (click)="afterResult()">
+                  {{ res.outcome.runOver ? 'So it ends' : run?.boonChoices?.length ? 'Claim a boon' : res.won || run?.mode === 'arena' ? 'Onward' : 'Try again' }}
+                </button>
+              </div>
+            }
+          </div>
+        </div>
+      }
+    }
+
+    <!-- =============================================================================== boon -->
+    @if (screen === 'boon' && run; as r) {
+      <div class="veil soft">
+        <div class="boon-pick">
+          <div class="eyebrow">Something stays lit behind you</div>
+          <h2>Choose a boon</h2>
+          <div class="boon-cards">
+            @for (id of r.boonChoices; track id) {
+              @if (boon(id); as bd) {
+                <button class="boon-card panel" type="button" (click)="takeBoon(id)">
+                  <span class="ico big" [innerHTML]="icon('boon', id)"></span>
+                  <h3>{{ bd.name }}</h3>
+                  @if (statBits(bd.stats).length) {<div class="bits">@for (s of statBits(bd.stats); track s) {<span>{{ s }}</span>}</div>}
+                  <div class="rules" [innerHTML]="rich(bd.text)"></div>
+                  @if (bd.flavor) {<p class="flavor">{{ bd.flavor }}</p>}
+                </button>
+              }
+            }
+          </div>
+          <p class="dim">Boons last the whole run and take no room in your backpack.</p>
+        </div>
+      </div>
+    }
+
+    <!-- ========================================================================== game over -->
+    @if (screen === 'over' && run; as r) {
+      <div class="veil soft">
+        <div class="sheet over">
+          <div class="eyebrow">{{ r.mode === 'arena' ? 'The Rival Fire' : 'The Descent' }} · {{ hero(r.heroId).name }}</div>
+          <h2>{{ overTitle }}</h2>
+          <p>{{ overLine }}</p>
+          <div class="over-pack">
+            @for (it of r.items; track it.uid) {
+              <span class="bitem r-{{ item(it.id).rarity }}" [style.--accent]="itemAccent(item(it.id))" [title]="item(it.id).name"><span class="ico" [innerHTML]="icon('item', it.id)"></span></span>
+            }
+          </div>
+          @for (h of newUnlocks; track h.id) {
+            <p class="unlocked">A new light: <b>{{ h.title }}</b></p>
+          }
+          <div class="actions">
+            <button class="btn primary" type="button" (click)="pickMode(r.mode)">Again</button>
+            <button class="btn" type="button" (click)="toTitle()">Title</button>
+          </div>
+        </div>
+      </div>
+    }
+
+    <!-- =============================================================================== help -->
+    @if (showHelp) {
+      <div class="veil" (click)="showHelp = false">
+        <div class="sheet help" (click)="$event.stopPropagation()">
+          <button class="x" type="button" (click)="showHelp = false" aria-label="Close">×</button>
+          <h2>How it goes</h2>
+          <ul>
+            <li><b>You don’t fight. Your backpack does.</b> Every item with a timer acts on its own. Your job is what goes in the bag and where.</li>
+            <li><b>Space is the price.</b> Items take up cells. Click a <b>+</b> cell beside your backpack to buy more room. Drag to rearrange, <kbd>R</kbd> or right-click to rotate. Some items care what they touch.</li>
+            <li><b>Sets.</b> Carry 2, 4 or 6 items of a set to wake its bonuses. Two sets that feed each other beat a bag of nice things.</li>
+            <li><b>Every fifth room is a boss.</b> Beat it and choose a boon: a permanent gift that takes no room.</li>
+            <li><b>Lose a fight, lose a life.</b> In the Descent you face the same room again. At the Rival Fire you move on to the next rival.</li>
+            <li><b>The Rival Fire</b> pits you against builds other players carried at the same point. Yours is left behind for them, too. Both fighters get extra health there, more each bout, so duels last long enough to matter.</li>
+            <li>Fights that drag past 30 seconds start to <b>gutter</b>: everyone takes growing damage and healing is halved.</li>
+          </ul>
+          <div class="status-key">
+            @for (s of statusList; track s.id) {
+              <div class="sk" [style.--accent]="s.color"><span class="ico" [innerHTML]="icon('status', s.id)"></span><b>{{ s.name }}</b><span>{{ s.desc }}</span></div>
+            }
+          </div>
+        </div>
+      </div>
+    }
+
+    @if (toast) {
+      <div class="toast">{{ toast }}</div>
+    }
+
+    <!-- dragged item -->
+    @if (drag?.active && drag; as d) {
+      <div
+        class="drag-ghost r-{{ item(d.id).rarity }}"
+        [class.bad]="d.over === 'grid' && !d.valid"
+        [style.left.px]="d.px - d.offX"
+        [style.top.px]="d.py - d.offY"
+        [style.width.px]="dims(d.id, d.rot)[0] * d.cell"
+        [style.height.px]="dims(d.id, d.rot)[1] * d.cell"
+        [style.--accent]="itemAccent(item(d.id))"
+      >
+        <span class="ico" [innerHTML]="icon('item', d.id)"></span>
+      </div>
+    }
+  </div>
+</div>

@@ -30,6 +30,8 @@
     "@angular/forms": "^22.2.2",
     "@angular/platform-browser": "^22.2.2",
     "@angular/router": "^22.2.2",
+    "@fontsource/cormorant-garamond": "^5.3.1",
+    "@fontsource/spectral": "^5.3.1",
     "firebase": "^13.0.0",
     "matter-js": "^0.20.0",
     "rxjs": "~7.8.0",

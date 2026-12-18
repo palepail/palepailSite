@@ -61,6 +61,12 @@ export const routes: Routes = [
       import('./projects/bear-brigade/bear-brigade.component').then((m) => m.BearBrigadeComponent),
   },
   {
+    path: 'arcade/emberwick',
+    data: GAME,
+    loadComponent: () =>
+      import('./projects/emberwick/emberwick.component').then((m) => m.EmberwickComponent),
+  },
+  {
     path: 'arcade/minecraft-map',
     data: GAME,
     loadComponent: () =>
