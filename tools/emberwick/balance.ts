@@ -258,6 +258,7 @@ const group = (k: string) => {
 
 // "held" stats are collected over the competent bots only (focused + affinity).
 const heldItem = new Map<string, Held>();
+const LEGENDARIES = ITEMS.filter((d) => d.rarity === 'legendary');
 const heldBoon = new Map<string, Held>();
 const heldTier = new Map<string, Held>();
 const heldEnemy = new Map<string, Held>();
@@ -346,6 +347,17 @@ function playRun(heroId: HeroId, arch: Archetype, focus: string[], seed: number,
         h.heal += perHeal[id] ?? 0;
         playerDmgWhenHeld.set(id, (playerDmgWhenHeld.get(id) ?? 0) + total);
         if (first) h.add(round, res.won);
+        // Legendaries are payoffs: compare builds focused on their set with builds that are not.
+        const def = ITEM_BY_ID[id];
+        if (first && def?.rarity === 'legendary') {
+          held(heldItem, `${def.sets.some((s) => focus.includes(s)) ? 'fit' : 'off'}:${id}`).add(round, res.won);
+        }
+      }
+      // …and builds focused on a legendary's set that do not hold it, as its fair baseline.
+      if (first && round >= 5) {
+        for (const def of LEGENDARIES) {
+          if (!ids.has(def.id) && def.sets.some((s) => focus.includes(s))) held(heldItem, `fitno:${def.id}`).add(round, res.won);
+        }
       }
       for (const k of Object.keys(perId)) {
         if (ITEM_BY_ID[k]) continue;
@@ -585,6 +597,18 @@ if (!BRIEF) {
     console.log(
       `${pad(r.def.id, 22)}${pad(r.def.rarity.slice(0, 4), 5)}${lpad(r.def.cost, 3)} ${lpad(r.def.size[0] * r.def.size[1], 4)}  ${lpad(pct(r.pick), 5)} ${lpad(r.d.n, 6)}  ${lpad((r.d.d >= 0 ? '+' : '') + (r.d.d * 100).toFixed(1), 6)}  ${lpad(pct(r.share), 5)}  ${lpad(f1(r.heal), 5)}${fl}`,
     );
+  }
+  console.log('\n== Legendaries: win delta of holding it, in builds focused on its set (vs the same builds without it) ==');
+  for (const def of LEGENDARIES) {
+    const get = (k: string) => {
+      const h = heldItem.get(`${k}:${def.id}`);
+      return h ? delta(h, base) : { n: 0, d: NaN };
+    };
+    const fit = get('fit');
+    const no = get('fitno');
+    const off = get('off');
+    const fmt = (d: number, n: number) => `${lpad((d >= 0 ? '+' : '') + (d * 100).toFixed(1), 6)} (n${n})`;
+    console.log(`${pad(def.id, 22)} in-build ${fmt(fit.d - no.d, fit.n)}   bought off-build ${off.n ? fmt(off.d - no.d, off.n) : '   never'}`);
   }
   console.log('-- non-item damage sources (share of player damage in fights where they dealt any) --');
   const others = [...heldItem.entries()].filter(([k]) => k.startsWith('~')).map(([k, h]) => ({ k: k.slice(1), share: h.dmg / (playerDmgWhenHeld.get(k) || 1), tot: h.dmg / totalPlayerDmg.v }));

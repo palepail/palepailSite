@@ -668,6 +668,18 @@ registerIcons('item', {
     CA(28, 20, 3.5, 0.8, 2) +
     CA(22, 31, 3.5, 0.8, 2) +
     CA(34, 31, 3.5, 0.8, 2),
+  // rot cleaver: a broad notched cleaver dripping rot
+  rot_cleaver: R(
+    45,
+    K('M24 6H42V30L36 34H24Z') + P('M30 10L29 14M36 10L35 15', 2) + P('M32 34V54', 4) + C(32, 57, 3),
+  ) + CA(14, 44, 4, 0.5, 2) + CA(20, 54, 2.5, 0.5, 2),
+  // searing edge: a straight blade glowing along its edge, a flame at the tip
+  searing_edge: R(45, K('M32 4L38 12V38H26V12Z', 0.15) + S('M37 14V36', 3) + P('M20 39H44', 4) + GRIP) + drop(50, 20, 12),
+  // bloodsaw: a toothed saw blade on a handle, a bead of blood
+  bloodsaw: R(
+    45,
+    K('M26 8H38V38H26Z', 0.15) + P('M38 10L42 13L38 16L42 19L38 22L42 25L38 28L42 31L38 34', 2) + P('M32 38V54', 4) + C(32, 57, 3),
+  ) + drop(16, 52, 9),
   // ---- Fused (recipes) ----------------------------------------------------------------------
   // brimstone hook: a barbed hook on a haft, a flame licking the barb, a bubble of rot below
   brimstone_hook:

@@ -7,7 +7,7 @@
  */
 import type { ItemDef } from '../types';
 import type { Recipe } from '../forge';
-import { atk, charge, heal, on, st } from './fx';
+import { atk, charge, cleanse, heal, on, st, stat } from './fx';
 
 export const FUSED_ITEMS: ItemDef[] = [
   {
@@ -111,8 +111,8 @@ export const FUSED_ITEMS: ItemDef[] = [
     stats: { regen: 2 },
     cooldown: 2.4,
     noShop: true,
-    effects: [on('use', [atk(5), heal(4), st('regen', 2)])],
-    text: '+2 Regen. Every 2.4s: deal 5 damage, heal 4 and gain 2 [Regen].',
+    effects: [on('use', [atk(5), heal(4), st('regen', 2)]), on('fatal', [heal(20), cleanse(2)])],
+    text: '+2 Regen. Every 2.4s: deal 5 damage, heal 4 and gain 2 [Regen]. Once per battle, when you would die: heal 20 and cleanse 2 debuffs.',
     flavor: 'Evening prayers, said quickly, between swings.',
   },
   {
@@ -126,8 +126,8 @@ export const FUSED_ITEMS: ItemDef[] = [
     stats: { attack: 2 },
     cooldown: 1.4,
     noShop: true,
-    effects: [on('use', [atk(9)])],
-    text: '+2 Attack. Every 1.4s: deal 9 damage.',
+    effects: [on('use', [atk(9)]), on('hit', [stat('attack', 1)], { limit: 5 })],
+    text: '+2 Attack. Every 1.4s: deal 9 damage. On hit: gain +1 Attack (up to 5 per battle).',
     flavor: 'Rust, ground off one stroke at a time until there was only edge left.',
   },
 ];

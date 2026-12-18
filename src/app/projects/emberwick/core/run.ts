@@ -419,7 +419,8 @@ function rarityWeight(r: Rarity, round: number, luck: number): number {
     case 'rare':
       return Math.min(34, 5 + 2.1 * round) * lucky;
     case 'legendary':
-      return round < 5 ? 0 : Math.min(14, (round - 4) * 1.3) * lucky;
+      // A slim chance from round 5, growing as the descent deepens.
+      return round < 5 ? 0 : Math.min(16, (round - 4) * 1.6) * lucky;
   }
 }
 
