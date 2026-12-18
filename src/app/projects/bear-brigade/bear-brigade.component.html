@@ -24,6 +24,11 @@
       <canvas #canvas class="bb-canvas" [hidden]="flat()"></canvas>
       <canvas #overlay class="bb-canvas bb-overlay-canvas"></canvas>
 
+      <div class="bb-audio">
+        <button type="button" [class.off]="!soundOn()" [attr.aria-pressed]="soundOn()" aria-label="Sound effects" title="Sound effects" (click)="toggleSound()">{{ soundOn() ? '🔊' : '🔇' }}</button>
+        <button type="button" [class.off]="!musicOn()" [attr.aria-pressed]="musicOn()" aria-label="Music" title="Music" (click)="toggleMusic()">🎵</button>
+      </div>
+
       @if (screen() === 'playing') {
         <button type="button" class="bb-pause" aria-label="Pause" (click)="togglePause()">❚❚</button>
       }

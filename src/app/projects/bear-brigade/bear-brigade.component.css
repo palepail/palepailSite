@@ -70,6 +70,32 @@
   cursor: pointer;
 }
 
+.bb-audio {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.bb-audio button {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  background: rgba(20, 12, 4, 0.55);
+  font-size: 15px;
+  line-height: 1;
+  padding: 0;
+  cursor: pointer;
+}
+
+.bb-audio button.off {
+  opacity: 0.45;
+}
+
 .bb-overlay {
   position: absolute;
   inset: 0;

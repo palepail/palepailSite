@@ -81,6 +81,12 @@ export type GameEvent =
   | { type: 'gate'; x: number; y: number; text: string; good: boolean }
   | { type: 'pot'; x: number; y: number; text: string }
   | { type: 'boss'; name: string }
+  /** The squad fired (once per volley, for sound). */
+  | { type: 'volley' }
+  /** Shots that landed this tick, and whether any hit the boss. */
+  | { type: 'hits'; count: number; boss: boolean }
+  /** A shoot-up gate went up by one. */
+  | { type: 'gateUp'; value: number }
   | { type: 'won' }
   | { type: 'lost'; reason: 'bears' | 'stash' };
 
@@ -126,6 +132,9 @@ export class BearBrigade {
 
   private nextId = 1;
   private nextItem = 0;
+  /** Shots that landed this tick (reported as one 'hits' event). */
+  private hitCount = 0;
+  private bossHit = false;
   /** Starts nearly full so the squad opens fire straight away. */
   private fireTimer = 0.9;
   private accumulator = 0;
@@ -202,7 +211,10 @@ export class BearBrigade {
     }
 
     this.fire(dt);
+    this.hitCount = 0;
+    this.bossHit = false;
     this.moveBullets(dt);
+    if (this.hitCount) this.events.push({ type: 'hits', count: this.hitCount, boss: this.bossHit });
     this.moveEnemies(dt);
     this.moveGates(dt);
     this.movePots(dt);
@@ -261,6 +273,7 @@ export class BearBrigade {
     if (this.fireTimer < 1) return;
     const volleys = Math.floor(this.fireTimer);
     this.fireTimer -= volleys;
+    if (this.bears > 0) this.events.push({ type: 'volley' });
     const damage = this.shotDamage;
     const spots = this.formation();
     for (let v = 0; v < volleys; v++) {
@@ -298,6 +311,7 @@ export class BearBrigade {
       while (side.charge >= side.step && side.op.value < side.max) {
         side.charge -= side.step;
         side.op.value++;
+        this.events.push({ type: 'gateUp', value: side.op.value });
       }
       return true;
     }
@@ -305,6 +319,7 @@ export class BearBrigade {
       if (pot.hp <= 0 || (b.x - pot.x) ** 2 + (b.y - pot.y) ** 2 > 20 * 20) continue;
       pot.hp -= b.damage;
       pot.flash = 0.08;
+      this.hitCount++;
       if (pot.hp <= 0) this.openPot(pot);
       return true;
     }
@@ -314,6 +329,7 @@ export class BearBrigade {
       if ((b.x - e.x) ** 2 + (b.y - e.y) ** 2 > r * r) continue;
       e.hp -= b.damage;
       e.flash = 0.08;
+      this.hitCount++;
       if (e.hp <= 0) this.killEnemy(e);
       return true;
     }
@@ -321,6 +337,8 @@ export class BearBrigade {
     if (boss && (b.x - boss.x) ** 2 + (b.y - boss.y) ** 2 <= boss.kind.radius ** 2) {
       boss.hp -= b.damage;
       boss.flash = 0.06;
+      this.hitCount++;
+      this.bossHit = true;
       if (boss.hp <= 0 && this.state === 'playing') {
         this.state = 'won';
         this.coins += 25 + 10 * this.plan.level;
