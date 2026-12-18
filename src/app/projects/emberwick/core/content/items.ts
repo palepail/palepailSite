@@ -9,6 +9,7 @@
  */
 import type { ItemDef } from '../types';
 import { atk, charge, cleanse, gold, heal, mult, on, proc, pure, sc, st, stat, strip } from './fx';
+import { FUSED_ITEMS } from './fusions';
 
 // ---------------------------------------------------------------------------------------------
 // Rotbloom (rot) — poison stacking, potency
@@ -1141,4 +1142,5 @@ export const ITEMS: ItemDef[] = [
   ...VIGIL,
   ...BRIDGES,
   ...NEUTRAL,
+  ...FUSED_ITEMS,
 ];

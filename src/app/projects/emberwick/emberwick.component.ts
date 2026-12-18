@@ -45,8 +45,13 @@ import {
   botGhost,
   buildGhostUnit,
   buildPlayerUnit,
+  CombinePlan,
   buy,
   buyCell,
+  buyInto,
+  combine,
+  combinePlan,
+  combineTargets,
   canPlace,
   canUnlockCell,
   cellCost,
@@ -58,6 +63,7 @@ import {
   isBossRound,
   itemDims,
   newRun,
+  occupancy,
   place,
   reroll,
   rerollCost,
@@ -68,6 +74,8 @@ import {
   stash,
   toggleFreeze,
 } from './core/run';
+import { LEVEL_POWER, MAX_LEVEL } from './core/forge';
+import { RECIPES } from './core/content';
 import { Arena, ArenaUnit } from './art/arena';
 import { Audio as GameAudio, SfxName } from './art/audio';
 import { IconKind, iconSvg } from './art/icons';
@@ -94,7 +102,11 @@ interface Drag {
   cellX: number;
   cellY: number;
   valid: boolean;
-  over: 'grid' | 'sell' | 'bench' | null;
+  over: 'grid' | 'sell' | 'bench' | 'combine' | null;
+  /** Forge level of the dragged item (shop offers are ★1). */
+  lvl: number;
+  /** The owned item it would forge or fuse into when dropped (over === 'combine'). */
+  into: number;
   cell: number;
 }
 
@@ -392,8 +404,84 @@ export class EmberwickComponent implements AfterViewInit, OnDestroy {
   dims(id: string, rot: boolean): [number, number] {
     return itemDims(id, rot);
   }
-  sellPrice(id: string): number {
-    return sellValue(id);
+  sellPrice(id: string, uid = -1): number {
+    return sellValue(id, uid >= 0 ? this.lvlOf(uid) : 1);
+  }
+
+  // --- Forging and fusion ---------------------------------------------------------------------
+
+  readonly maxLevel = MAX_LEVEL;
+
+  lvlOf(uid: number): number {
+    const r = this.run;
+    return (r?.items.find((i) => i.uid === uid) ?? r?.bench.find((i) => i.uid === uid))?.lvl ?? 1;
+  }
+
+  stars(lvl: number): string {
+    return '★'.repeat(lvl);
+  }
+
+  /** "×1.5" for a ★2 item. */
+  levelPowerText(lvl: number): string {
+    return `×${LEVEL_POWER[lvl - 1]}`;
+  }
+
+  /** What the inspected item could forge or fuse with right now. */
+  combineOptions(id: string, uid: number, where: string): { uid: number; plan: CombinePlan; label: string }[] {
+    const r = this.run;
+    if (!r || (where !== 'shop' && where !== 'pack' && where !== 'bench')) return [];
+    const lvl = uid >= 0 ? this.lvlOf(uid) : 1;
+    return combineTargets(r, id, lvl, uid).map((t) => ({
+      ...t,
+      label: t.plan.kind === 'forge' ? `Forge ${this.stars(t.plan.lvl)}` : `Fuse → ${ITEM_BY_ID[t.plan.result]?.name ?? '?'}${t.plan.lvl > 1 || lvl > 1 || this.lvlOf(t.uid) > 1 ? ' ' + this.stars(t.plan.lvl) : ''}`,
+    }));
+  }
+
+  /** While dragging: does the dragged item forge or fuse with this one? */
+  dragCombines(it: { uid: number; id: string; lvl?: number }): boolean {
+    const d = this.drag;
+    return !!d?.active && d.uid !== it.uid && !!combinePlan(d.id, d.lvl, it);
+  }
+
+  /** 'forge' / 'fuse' when a shop offer combines with something owned. */
+  offerCombines(id: string): 'forge' | 'fuse' | null {
+    const r = this.run;
+    if (!r) return null;
+    const t = combineTargets(r, id, 1);
+    return t.some((x) => x.plan.kind === 'forge') ? 'forge' : t.length ? 'fuse' : null;
+  }
+
+  /** Every recipe this item is part of, and every recipe that makes it. */
+  recipeHints(id: string): { partner: string; result: string; makes: boolean }[] {
+    const out: { partner: string; result: string; makes: boolean }[] = [];
+    for (const rec of RECIPES) {
+      const [a, b] = rec.parts;
+      if (rec.result === id) out.push({ partner: `${ITEM_BY_ID[a]?.name} + ${ITEM_BY_ID[b]?.name}`, result: ITEM_BY_ID[id]?.name ?? id, makes: true });
+      else if (a === id || b === id) {
+        const other = a === id ? b : a;
+        out.push({ partner: ITEM_BY_ID[other]?.name ?? other, result: ITEM_BY_ID[rec.result]?.name ?? rec.result, makes: false });
+      }
+    }
+    return out;
+  }
+
+  /** Forge or fuse: drop `uid` (owned) or shop offer `key` onto owned item `into`. */
+  combineInto(from: 'shop' | 'pack' | 'bench' | 'view', uid: number, key: number, into: number): void {
+    const run = this.run;
+    if (!run) return;
+    const res = from === 'shop' ? buyInto(run, key, into) : combine(run, uid, into);
+    if (!res.ok || !res.plan) {
+      this.sfx('error');
+      this.say(res.reason === 'gold' ? 'Not enough gold.' : res.reason === 'space' ? 'No room for the fused item. Make space first.' : 'Those do not combine.');
+      return;
+    }
+    const def = ITEM_BY_ID[res.plan.result];
+    this.sfx('buy');
+    this.arena?.cue('coin');
+    this.say(res.plan.kind === 'forge' ? `Forged ${def.name} ${this.stars(res.plan.lvl)}.` : `Fused into ${def.name}!`);
+    const inPack = run.items.some((i) => i.uid === res.uid);
+    this.inspect = { kind: 'item', def, uid: res.uid ?? -1, key: -1, where: inPack ? 'pack' : 'bench' };
+    this.afterChange();
   }
   get rerollPrice(): number {
     return this.run ? rerollCost(this.run) : 0;
@@ -865,6 +953,8 @@ export class EmberwickComponent implements AfterViewInit, OnDestroy {
       cellY: -1,
       valid: false,
       over: null,
+      lvl: uid >= 0 ? this.lvlOf(uid) : 1,
+      into: -1,
       cell,
     };
     document.addEventListener('pointermove', this.onDragMove);
@@ -901,6 +991,18 @@ export class EmberwickComponent implements AfterViewInit, OnDestroy {
     const gy = Math.round((d.py - d.offY - rect.top) / d.cell);
     const inside = d.px >= rect.left - d.cell * 0.5 && d.px <= rect.right + d.cell * 0.5 && d.py >= rect.top - d.cell * 0.5 && d.py <= rect.bottom + d.cell * 0.5;
     if (inside) {
+      // Over an item it forges or fuses with: combine instead of placing.
+      const px = Math.floor((d.px - rect.left) / d.cell);
+      const py = Math.floor((d.py - rect.top) / d.cell);
+      const hit = px >= 0 && py >= 0 && px < GRID_W && py < GRID_H ? occupancy(run.items).get(cellIndex(px, py)) : undefined;
+      const target = hit !== undefined && hit !== d.uid ? run.items.find((i) => i.uid === hit) : undefined;
+      if (target && combinePlan(d.id, d.lvl, target)) {
+        d.over = 'combine';
+        d.into = target.uid;
+        d.valid = d.from !== 'shop' || run.gold >= this.offerPrice(d.key);
+        for (const c of cellsOf(target)) this.dragCells.add(c);
+        return;
+      }
       d.over = 'grid';
       d.cellX = Math.max(0, Math.min(GRID_W - w, gx));
       d.cellY = Math.max(0, Math.min(GRID_H - h, gy));
@@ -910,6 +1012,14 @@ export class EmberwickComponent implements AfterViewInit, OnDestroy {
       return;
     }
     const under = document.elementFromPoint(d.px, d.py) as HTMLElement | null;
+    const benchUid = Number(under?.closest('[data-uid]')?.getAttribute('data-uid') ?? NaN);
+    const benched = run.bench.find((b) => b.uid === benchUid);
+    if (benched && benched.uid !== d.uid && combinePlan(d.id, d.lvl, benched)) {
+      d.over = 'combine';
+      d.into = benched.uid;
+      d.valid = d.from !== 'shop' || run.gold >= this.offerPrice(d.key);
+      return;
+    }
     const zone = under?.closest('[data-drop]')?.getAttribute('data-drop');
     if (zone === 'sell' && d.from !== 'shop') d.over = 'sell';
     else if (zone === 'bench' && d.from === 'pack') d.over = 'bench';
@@ -923,6 +1033,14 @@ export class EmberwickComponent implements AfterViewInit, OnDestroy {
       // A click: inspect.
       this.sfx('click');
       this.inspectItem(d.id, d.from, d.uid, d.key);
+      return this.endDrag(true);
+    }
+    if (d.over === 'combine') {
+      if (d.valid) this.combineInto(d.from, d.uid, d.key, d.into);
+      else {
+        this.sfx('error');
+        this.say('Not enough gold.');
+      }
       return this.endDrag(true);
     }
     if (d.over === 'grid' && d.valid) {

@@ -554,6 +554,8 @@ export interface PlacedItem {
   y: number;
   /** Rotated 90° (width and height swapped). */
   rot: boolean;
+  /** Forge level, 1–3 (absent = 1). */
+  lvl?: number;
 }
 
 export const GRID_W = 7;
@@ -590,7 +592,7 @@ export interface RunState {
   cells: boolean[];
   items: PlacedItem[];
   /** Items bought but not yet placed (a small bench that does NOT count in battle). */
-  bench: { uid: number; id: string }[];
+  bench: { uid: number; id: string; lvl?: number }[];
   boons: string[];
   shop: ShopOffer[];
   rerolls: number;
@@ -610,7 +612,7 @@ export interface GhostSnapshot {
   heroId: HeroId;
   round: number;
   wins: number;
-  items: { id: string; x: number; y: number; rot: boolean }[];
+  items: { id: string; x: number; y: number; rot: boolean; lvl?: number }[];
   boons: string[];
 }
 

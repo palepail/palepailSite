@@ -22,6 +22,8 @@ import {
 } from './types';
 import { BOONS, BOON_BY_ID, HERO_BY_ID, ITEMS, ITEM_BY_ID, SETS, SET_BY_ID, roundHpFactor } from './content';
 import { BuildProfile, MechanicSource, Mechanics, buildProfile, mechanicsOf, synergyScore } from './synergy';
+import { MAX_LEVEL, copiesIn, itemAtLevel, levelPower, recipeKey } from './forge';
+import { RECIPE_BY_KEY } from './content';
 
 /** Every economy knob in one place so a balance pass can tune it. */
 export const ECON = {
@@ -57,9 +59,13 @@ export const ECON = {
   ownedSetBias: 1.6,
   /** Weight multiplier for items in the hero's affinity sets. */
   affinityBias: 1.3,
-  /** Weight multiplier for items the player already holds a copy of (the peddler rarely stocks
-   *  what you already carry; keeps builds from being five copies of one trinket). */
-  ownedCopyBias: 0.1,
+  /** Weight multiplier for items the player holds a copy of that can still be forged (two
+   *  copies make a ★2): copies turn up a little more often so forging is a real plan. */
+  ownedCopyBias: 1.4,
+  /** …and for copies that cannot be forged any further (★3, or unique): rarely restocked. */
+  maxedCopyBias: 0.1,
+  /** Weight multiplier for items that fuse with something the player holds. */
+  recipePartnerBias: 1.3,
   boonChoices: 3,
 };
 
@@ -184,12 +190,13 @@ export function setProgress(itemIds: string[]): SetProgress[] {
 
 export function runMods(run: RunState): Required<RunMods> {
   const m: Required<RunMods> = { income: 0, shopDiscount: 0, shopSlots: 0, rerollDiscount: 0, lives: 0, luck: 0, cellDiscount: 0 };
-  const add = (r?: RunMods) => {
+  const add = (r?: RunMods, copies = 1) => {
     if (!r) return;
-    for (const k of Object.keys(r) as (keyof RunMods)[]) m[k] += r[k] ?? 0;
+    for (const k of Object.keys(r) as (keyof RunMods)[]) m[k] += (r[k] ?? 0) * copies;
   };
   add(HERO_BY_ID[run.heroId]?.passive.run);
-  for (const it of run.items) add(ITEM_BY_ID[it.id]?.run);
+  // A forged item carries the run bonuses of every copy that went into it.
+  for (const it of run.items) add(ITEM_BY_ID[it.id]?.run, copiesIn(it.lvl));
   for (const b of run.boons) add(BOON_BY_ID[b]?.run);
   m.shopDiscount = Math.min(60, m.shopDiscount);
   return m;
@@ -203,7 +210,7 @@ export function arenaHpBonus(round: number): number {
 function buildUnit(
   name: string,
   heroId: HeroId,
-  items: { uid: number; id: string; x: number; y: number; rot: boolean }[],
+  items: { uid: number; id: string; x: number; y: number; rot: boolean; lvl?: number }[],
   boons: string[],
   bonusHp = 0,
 ): UnitBuild {
@@ -222,14 +229,15 @@ function buildUnit(
   for (const it of items) {
     const def = ITEM_BY_ID[it.id];
     if (!def) continue;
+    const lv = itemAtLevel(def, it.lvl);
     sources.push({
       key: `item:${it.uid}`,
       id: def.id,
-      name: def.name,
+      name: (it.lvl ?? 1) > 1 ? `${def.name} ★${it.lvl}` : def.name,
       type: 'item',
-      stats: def.stats,
+      stats: lv.stats,
       cooldown: def.cooldown,
-      effects: def.effects,
+      effects: lv.effects,
       adjacent: adj.get(it.uid) ?? 0,
     });
   }
@@ -273,7 +281,7 @@ export function snapshot(run: RunState): GhostSnapshot {
     heroId: run.heroId,
     round: run.round,
     wins: run.wins,
-    items: run.items.map((i) => ({ id: i.id, x: i.x, y: i.y, rot: i.rot })),
+    items: run.items.map((i) => ({ id: i.id, x: i.x, y: i.y, rot: i.rot, ...((i.lvl ?? 1) > 1 ? { lvl: i.lvl } : {}) })),
     boons: [...run.boons],
   };
 }
@@ -310,9 +318,13 @@ export function sanitizeGhost(raw: unknown): GhostSnapshot | null {
     const x = o['x'];
     const y = o['y'];
     const rot = o['rot'] === true;
+    const lvl = o['lvl'] === undefined ? 1 : o['lvl'];
     if (typeof id !== 'string' || typeof x !== 'number' || typeof y !== 'number') return null;
+    if (typeof lvl !== 'number' || !Number.isInteger(lvl) || lvl < 1 || lvl > MAX_LEVEL) return null;
     const def = ITEM_BY_ID[id];
     if (!def || !Number.isInteger(x) || !Number.isInteger(y)) return null;
+    // A unique item has only ever had one copy to forge with.
+    if (def.unique && lvl > 1) return null;
     if (def.unique) {
       if (uniques.has(id)) return null;
       uniques.add(id);
@@ -323,7 +335,7 @@ export function sanitizeGhost(raw: unknown): GhostSnapshot | null {
       if (taken.has(c)) return null;
       taken.add(c);
     }
-    items.push({ id, x, y, rot });
+    items.push(lvl > 1 ? { id, x, y, rot, lvl } : { id, x, y, rot });
   }
   const boons: string[] = [];
   for (const b of boonsRaw) {
@@ -428,7 +440,12 @@ function shopPool(run: RunState, exclude: Set<string>): { def: ItemDef; w: numbe
     if (w <= 0) continue;
     if (def.sets.some((s) => (counts[s] ?? 0) > 0)) w *= ECON.ownedSetBias;
     if (def.sets.some((s) => hero.affinity.includes(s))) w *= ECON.affinityBias;
-    if (owned.includes(def.id)) w *= ECON.ownedCopyBias;
+    const copies = [...run.items, ...run.bench].filter((i) => i.id === def.id);
+    if (copies.length) {
+      const forgeable = !def.unique && copies.some((c) => (c.lvl ?? 1) < MAX_LEVEL);
+      w *= forgeable ? ECON.ownedCopyBias : ECON.maxedCopyBias;
+    }
+    if (owned.some((id) => id !== def.id && RECIPE_BY_KEY[recipeKey(id, def.id)])) w *= ECON.recipePartnerBias;
     pool.push({ def, w });
   }
   return pool;
@@ -506,26 +523,27 @@ export function buy(run: RunState, key: number, at?: { x: number; y: number; rot
   return { ok: true, uid, placed: !!spot };
 }
 
-function applyLifeMods(run: RunState, mods: RunMods | undefined, sign: 1 | -1): void {
+function applyLifeMods(run: RunState, mods: RunMods | undefined, sign: number): void {
   const n = mods?.lives ?? 0;
   if (!n) return;
   run.maxLives = Math.max(1, run.maxLives + sign * n);
   run.lives = Math.max(1, Math.min(run.maxLives, run.lives + sign * n));
 }
 
-export function sellValue(id: string): number {
-  return Math.floor((ITEM_BY_ID[id]?.cost ?? 0) / 2);
+/** Half of what went into the item: a ★2 sells for two copies' worth. */
+export function sellValue(id: string, lvl = 1): number {
+  return Math.floor(((ITEM_BY_ID[id]?.cost ?? 0) * copiesIn(lvl)) / 2);
 }
 
 export function sell(run: RunState, uid: number): boolean {
   const i = run.items.findIndex((it) => it.uid === uid);
   const b = run.bench.findIndex((it) => it.uid === uid);
-  const id = i >= 0 ? run.items[i].id : b >= 0 ? run.bench[b].id : null;
-  if (id === null) return false;
+  const it = i >= 0 ? run.items[i] : b >= 0 ? run.bench[b] : null;
+  if (!it) return false;
   if (i >= 0) run.items.splice(i, 1);
   else run.bench.splice(b, 1);
-  run.gold += sellValue(id);
-  applyLifeMods(run, ITEM_BY_ID[id]?.run, -1);
+  run.gold += sellValue(it.id, it.lvl);
+  applyLifeMods(run, ITEM_BY_ID[it.id]?.run, -copiesIn(it.lvl));
   return true;
 }
 
@@ -542,7 +560,7 @@ export function place(run: RunState, uid: number, x: number, y: number, rot: boo
   const b = run.bench.findIndex((it) => it.uid === uid);
   if (b < 0 || !canPlace(run, run.bench[b].id, x, y, rot)) return false;
   const [it] = run.bench.splice(b, 1);
-  run.items.push({ uid: it.uid, id: it.id, x, y, rot });
+  run.items.push({ uid: it.uid, id: it.id, x, y, rot, ...(it.lvl ? { lvl: it.lvl } : {}) });
   return true;
 }
 
@@ -550,8 +568,124 @@ export function stash(run: RunState, uid: number): boolean {
   const i = run.items.findIndex((it) => it.uid === uid);
   if (i < 0 || run.bench.length >= ECON.benchSize) return false;
   const [it] = run.items.splice(i, 1);
-  run.bench.push({ uid: it.uid, id: it.id });
+  run.bench.push({ uid: it.uid, id: it.id, ...(it.lvl ? { lvl: it.lvl } : {}) });
   return true;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Forging and fusion (see forge.ts)
+// ---------------------------------------------------------------------------------------------
+
+export interface CombinePlan {
+  kind: 'forge' | 'fuse';
+  /** The item id that comes out (the same id when forging). */
+  result: string;
+  lvl: number;
+}
+
+/** What dropping item `src` onto `target` would make, or null if they do not combine. */
+export function combinePlan(srcId: string, srcLvl: number | undefined, target: { id: string; lvl?: number }): CombinePlan | null {
+  const sl = srcLvl ?? 1;
+  const tl = target.lvl ?? 1;
+  if (srcId === target.id) {
+    if (sl !== tl || tl >= MAX_LEVEL || ITEM_BY_ID[srcId]?.unique) return null;
+    return { kind: 'forge', result: srcId, lvl: tl + 1 };
+  }
+  const r = RECIPE_BY_KEY[recipeKey(srcId, target.id)];
+  return r ? { kind: 'fuse', result: r.result, lvl: Math.min(sl, tl) } : null;
+}
+
+type Owned = { uid: number; id: string; lvl?: number };
+
+function owned(run: RunState, uid: number): Owned | null {
+  return run.items.find((i) => i.uid === uid) ?? run.bench.find((i) => i.uid === uid) ?? null;
+}
+
+function remove(run: RunState, uid: number): void {
+  run.items = run.items.filter((i) => i.uid !== uid);
+  run.bench = run.bench.filter((i) => i.uid !== uid);
+}
+
+export interface CombineResult {
+  ok: boolean;
+  reason?: 'gone' | 'no' | 'space' | 'gold';
+  plan?: CombinePlan;
+  /** The uid of the item that came out. */
+  uid?: number;
+}
+
+/**
+ * Combine `src` (already owned, or a just-bought copy with no home yet) into the owned item
+ * `targetUid`. Forging keeps the target where it is; a fused item takes the target's place if it
+ * fits there, else any free spot, else the bench.
+ */
+function combineInto(run: RunState, src: Owned, targetUid: number): CombineResult {
+  const tgt = owned(run, targetUid);
+  if (!tgt || tgt.uid === src.uid) return { ok: false, reason: 'gone' };
+  const plan = combinePlan(src.id, src.lvl, tgt);
+  if (!plan) return { ok: false, reason: 'no' };
+  if (plan.kind === 'forge') {
+    remove(run, src.uid);
+    tgt.lvl = plan.lvl;
+    return { ok: true, plan, uid: tgt.uid };
+  }
+  const savedItems = run.items.map((i) => ({ ...i }));
+  const savedBench = run.bench.map((i) => ({ ...i }));
+  const at = run.items.find((i) => i.uid === tgt.uid);
+  remove(run, src.uid);
+  remove(run, tgt.uid);
+  const uid = run.nextUid++;
+  const lvl = plan.lvl > 1 ? { lvl: plan.lvl } : {};
+  const spot =
+    at && canPlace(run, plan.result, at.x, at.y, at.rot) ? { x: at.x, y: at.y, rot: at.rot }
+    : at && canPlace(run, plan.result, at.x, at.y, !at.rot) ? { x: at.x, y: at.y, rot: !at.rot }
+    : findSpot(run, plan.result);
+  if (spot) run.items.push({ uid, id: plan.result, ...spot, ...lvl });
+  else if (run.bench.length < ECON.benchSize) run.bench.push({ uid, id: plan.result, ...lvl });
+  else {
+    run.items = savedItems;
+    run.bench = savedBench;
+    run.nextUid--;
+    return { ok: false, reason: 'space' };
+  }
+  applyLifeMods(run, ITEM_BY_ID[src.id]?.run, -copiesIn(src.lvl));
+  applyLifeMods(run, ITEM_BY_ID[tgt.id]?.run, -copiesIn(tgt.lvl));
+  return { ok: true, plan, uid };
+}
+
+/** Forge or fuse two items you own. */
+export function combine(run: RunState, srcUid: number, targetUid: number): CombineResult {
+  const src = owned(run, srcUid);
+  return src ? combineInto(run, src, targetUid) : { ok: false, reason: 'gone' };
+}
+
+/** Buy a shop offer straight into an item you own: no backpack space needed. */
+export function buyInto(run: RunState, key: number, targetUid: number): CombineResult {
+  const offer = run.shop.find((s) => s.key === key);
+  if (!offer || offer.sold) return { ok: false, reason: 'gone' };
+  if (run.gold < offer.price) return { ok: false, reason: 'gold' };
+  const tgt = owned(run, targetUid);
+  if (!tgt || !combinePlan(offer.id, 1, tgt)) return { ok: false, reason: 'no' };
+  const res = combineInto(run, { uid: -1, id: offer.id }, targetUid);
+  if (!res.ok) return res;
+  run.gold -= offer.price;
+  offer.sold = true;
+  offer.frozen = false;
+  // Count the new copy's run bonuses as owned: a forged item keeps them, and fusing has
+  // already taken them off again along with the parts.
+  applyLifeMods(run, ITEM_BY_ID[offer.id]?.run, 1);
+  return res;
+}
+
+/** Owned items that `srcId` (at `srcLvl`) could be forged or fused into, excluding `exceptUid`. */
+export function combineTargets(run: RunState, srcId: string, srcLvl: number | undefined, exceptUid = -1): { uid: number; plan: CombinePlan }[] {
+  const out: { uid: number; plan: CombinePlan }[] = [];
+  for (const it of [...run.items, ...run.bench]) {
+    if (it.uid === exceptUid) continue;
+    const plan = combinePlan(srcId, srcLvl, it);
+    if (plan) out.push({ uid: it.uid, plan });
+  }
+  return out;
 }
 
 export function cellCost(run: RunState): number {
@@ -744,13 +878,29 @@ export function botShop(run: RunState, rng: Rng, style: BotStyle): void {
     const profile = botProfile(run, counts);
     const offers = run.shop
       .filter((o) => !o.sold && !skip.has(o.key))
-      .map((o) => ({ o, def: ITEM_BY_ID[o.id], v: 0 }))
+      .map((o) => ({ o, def: ITEM_BY_ID[o.id], v: 0, into: -1 }))
       .filter((c) => !!c.def);
-    for (const c of offers) c.v = offerScore(c.def, c.o.price, run, style, counts, profile) * (0.95 + rng.next() * 0.1);
+    for (const c of offers) {
+      c.v = offerScore(c.def, c.o.price, run, style, counts, profile);
+      // A copy that forges (or a part that fuses) into something owned needs no room of its own.
+      const into = botCombineTarget(run, c.def.id, 1, -1, style, counts, profile);
+      if (into) {
+        const v = into.value / Math.max(1, c.o.price);
+        if (v > c.v) {
+          c.v = v;
+          c.into = into.uid;
+        }
+      }
+      c.v *= 0.95 + rng.next() * 0.1;
+    }
     offers.sort((x, y) => y.v - x.v);
     const best = offers[0];
     // Look for something better before settling for filler.
     const canReroll = run.gold >= rerollCost(run) + 5 && run.rerolls < 1;
+    if (best && best.into >= 0 && best.v > 0.6 && run.gold >= best.o.price) {
+      if (buyInto(run, best.o.key, best.into).ok) continue;
+      best.into = -1;
+    }
     if (best && (best.v > 1.25 || (best.v > 0.6 && !canReroll))) {
       const price = best.o.price;
       const plan = findSpot(run, best.def.id) ? [] : botRoomPlan(run, best.def);
@@ -776,9 +926,58 @@ export function botShop(run: RunState, rng: Rng, style: BotStyle): void {
     }
     break;
   }
+  botCombineOwned(run, style);
   // Spare gold goes into space for next round.
   while (!saving && rng.next() < style.greed && run.gold >= cellCost(run) + 2 && unlockedCount(run) < GRID_W * GRID_H) {
     if (!botBuyAnyCell(run, rng)) break;
+  }
+}
+
+/**
+ * The best owned item to forge or fuse `id` into, with what that is worth to the bot: forging is
+ * worth the extra power on the kept copy, fusing is worth the new item minus the part it eats.
+ */
+function botCombineTarget(
+  run: RunState,
+  id: string,
+  lvl: number | undefined,
+  exceptUid: number,
+  style: BotStyle,
+  counts: Record<string, number>,
+  profile: BuildProfile,
+): { uid: number; value: number } | null {
+  let best: { uid: number; value: number } | null = null;
+  for (const t of combineTargets(run, id, lvl, exceptUid)) {
+    const target = owned(run, t.uid)!;
+    const tv = itemValue(ITEM_BY_ID[target.id], run, style, counts, profile) * levelPower(target.lvl);
+    const value =
+      t.plan.kind === 'forge'
+        ? tv * (levelPower(t.plan.lvl) / levelPower(target.lvl) - 1) * 1.6
+        : itemValue(ITEM_BY_ID[t.plan.result], run, style, counts, profile) * levelPower(t.plan.lvl) - tv;
+    if (value > 0 && (!best || value > best.value)) best = { uid: t.uid, value };
+  }
+  return best;
+}
+
+/** Forge every pair of owned copies, and fuse owned recipe pairs when the result is worth more. */
+function botCombineOwned(run: RunState, style: BotStyle): void {
+  for (let guard = 0; guard < 20; guard++) {
+    const counts = setCounts(ownedIds(run));
+    const profile = botProfile(run, counts);
+    let done = false;
+    for (const it of [...run.items, ...run.bench]) {
+      const into = botCombineTarget(run, it.id, it.lvl, it.uid, style, counts, profile);
+      if (!into) continue;
+      // Fusing eats both parts: only worth it if the result beats keeping the second part too.
+      const self = itemValue(ITEM_BY_ID[it.id], run, style, counts, profile) * levelPower(it.lvl);
+      const plan = combinePlan(it.id, it.lvl, owned(run, into.uid)!);
+      if (plan?.kind === 'fuse' && into.value <= self) continue;
+      if (combine(run, it.uid, into.uid).ok) {
+        done = true;
+        break;
+      }
+    }
+    if (!done) return;
   }
 }
 

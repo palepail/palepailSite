@@ -668,6 +668,56 @@ registerIcons('item', {
     CA(28, 20, 3.5, 0.8, 2) +
     CA(22, 31, 3.5, 0.8, 2) +
     CA(34, 31, 3.5, 0.8, 2),
+  // ---- Fused (recipes) ----------------------------------------------------------------------
+  // brimstone hook: a barbed hook on a haft, a flame licking the barb, a bubble of rot below
+  brimstone_hook:
+    P('M24 60L30 22', 4) +
+    P('M30 22C31 9 46 7 47 18C48 25 41 28 36 25', 4) +
+    drop(46, 42, 13) +
+    CA(18, 46, 4, 0.5, 2) +
+    CA(13, 36, 2.5, 0.5, 2),
+  // cinderfang: a curved fang, a flame at its root, blood beading from the tip
+  cinderfang:
+    K('M20 8C32 18 36 36 30 56C42 42 46 22 20 8Z', 0.25) +
+    P('M24 16C31 25 33 38 31 50', 2) +
+    drop(48, 30, 14) +
+    drop(18, 56, 7),
+  // rotblood sickle: the sickle blade, a blood drop, rot bubbles where they meet
+  rotblood_sickle:
+    K('M30 40C14 34 14 10 34 6C46 4 54 12 56 20C50 14 42 11 36 13C25 15 24 32 34 36Z') +
+    P('M32 38L27 57', 4) +
+    P('M26 43L34 45', 2) +
+    drop(54, 34, 9) +
+    CA(16, 50, 3.5, 0.5, 2) +
+    CA(11, 42, 2, 0.5, 2),
+  // gatewarden's mace: a round buckler behind a lantern-headed mace
+  gatewarden_mace:
+    CK(40, 40, 15, 0.18) +
+    C(40, 40, 6, 2) +
+    R(
+      45,
+      P('M32 60V34', 4) + A('M24 12H40L44 21L40 30H24L20 21Z') + P('M32 12V30', 2) + P('M26 12L32 5L38 12'),
+    ),
+  // moonlit foil: a slender rapier with a cup hilt under a crescent moon
+  moonlit_foil:
+    R(45, P('M32 6V44', 2.5) + P('M24 44H40', 3) + EP(32, 47, 6, 3, 2) + GRIP) +
+    A('M48 6A10 10 0 1 0 58 22A8 8 0 1 1 48 6Z', 0.5),
+  // frostspark coil: a wound coil throwing a spark, a snowflake beside it
+  frostspark_coil:
+    P('M14 54L50 18', 4) +
+    P('M20 44C14 40 22 32 28 38C34 44 40 36 34 30C28 24 36 16 42 22', 2.5) +
+    S('M50 18L56 10M50 18L58 20', 3) +
+    S('M16 14V30M8 22H24M10 16L22 28M22 16L10 28', 2),
+  // vesper lantern: a hooded lantern on a ring, its flame low and steady
+  vesper_lantern:
+    C(32, 8, 4, 2.5) +
+    K('M20 20H44L40 52H24Z') +
+    P('M18 20H46M22 52H42', 3) +
+    drop(32, 44, 16, 0.55),
+  // old faithful: a plain, well-kept shortsword leaning on a whetstone
+  old_faithful:
+    A('M8 50L22 44L27 53L13 59Z', 0.35) +
+    R(45, K('M32 4L38 12V38H26V12Z', 0.15) + P('M32 10V34', 2) + P('M20 39H44', 4) + GRIP),
 });
 
 // ---------------------------------------------------------------------------------------------

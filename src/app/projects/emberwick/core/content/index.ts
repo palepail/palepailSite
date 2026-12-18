@@ -21,12 +21,15 @@ import { SCALING } from './encounters';
 import { HEROES } from './heroes';
 import { ITEMS } from './items';
 import { SETS } from './sets';
+import { RECIPES } from './fusions';
+import { Recipe, recipeKey } from '../forge';
 
 export { BOONS } from './boons';
 export { ENEMIES } from './enemies';
 export { SCALING, buildEncounter, encounterPreview, enemyUnit, roundHpFactor } from './encounters';
 export { HEROES } from './heroes';
 export { ITEMS } from './items';
+export { RECIPES } from './fusions';
 export { SETS } from './sets';
 
 function byId<T extends { id: string }>(list: readonly T[]): Record<string, T> {
@@ -40,6 +43,9 @@ export const SET_BY_ID: Record<string, SetDef> = byId(SETS);
 export const BOON_BY_ID: Record<string, BoonDef> = byId(BOONS);
 export const HERO_BY_ID: Record<string, HeroDef> = byId(HEROES);
 export const ENEMY_BY_ID: Record<string, EnemyDef> = byId(ENEMIES);
+
+/** Fusion result for two item ids (either order), if a recipe exists. */
+export const RECIPE_BY_KEY: Record<string, Recipe> = Object.fromEntries(RECIPES.map((r) => [recipeKey(r.parts[0], r.parts[1]), r]));
 
 // ---------------------------------------------------------------------------------------------
 // Vocabulary (runtime mirrors of the unions in ../types)
@@ -309,6 +315,19 @@ export function validateContent(): string[] {
 
   for (const h of allHolders()) checkHolder(h, problems);
 
+  // ---- fusion recipes ----
+  const seenRecipes = new Set<string>();
+  for (const r of RECIPES) {
+    const k = recipeKey(r.parts[0], r.parts[1]);
+    if (seenRecipes.has(k)) problems.push(`recipe ${k}: listed twice`);
+    seenRecipes.add(k);
+    if (r.parts[0] === r.parts[1]) problems.push(`recipe ${k}: both parts are the same item (that is forging)`);
+    for (const p of r.parts) if (!ITEM_BY_ID[p]) problems.push(`recipe ${k}: unknown part '${p}'`);
+    const out = ITEM_BY_ID[r.result];
+    if (!out) problems.push(`recipe ${k}: unknown result '${r.result}'`);
+    else if (!out.noShop) problems.push(`recipe ${k}: result '${r.result}' is sold in the shop`);
+  }
+
   // ---- items ----
   const perSet: Record<string, number> = {};
   for (const s of SETS) perSet[s.id] = 0;
@@ -327,8 +346,9 @@ export function validateContent(): string[] {
     if (!Number.isInteger(w) || !Number.isInteger(h) || w < 1 || h < 1 || w > 3 || h > 3) problems.push(`${where}: size ${w}x${h} out of range`);
     else if (Math.min(w, h) > Math.min(GRID_W, GRID_H) || Math.max(w, h) > Math.max(GRID_W, GRID_H)) problems.push(`${where}: does not fit the backpack`);
     const range = PRICE_RANGE[it.rarity];
-    if (range && (it.cost < range[0] || it.cost > range[1])) problems.push(`${where}: cost ${it.cost} outside ${it.rarity} range ${range[0]}-${range[1]}`);
-    if (it.rarity === 'legendary' && (it.minRound ?? 1) < 6) problems.push(`${where}: legendary with minRound < 6`);
+    // Fused items are priced at what their parts cost, whatever their rarity.
+    if (range && !it.noShop && (it.cost < range[0] || it.cost > range[1])) problems.push(`${where}: cost ${it.cost} outside ${it.rarity} range ${range[0]}-${range[1]}`);
+    if (it.rarity === 'legendary' && (it.minRound ?? 1) < 5) problems.push(`${where}: legendary with minRound < 5`);
     if (it.kind === 'weapon' && it.cooldown === undefined) problems.push(`${where}: weapon without a cooldown`);
     if (it.kind === 'weapon' && it.cooldown !== undefined && (it.cooldown < 0.8 || it.cooldown > 6)) problems.push(`${where}: weapon cooldown outside 0.8-6s`);
     if (!it.stats && !it.effects?.length && !it.run) problems.push(`${where}: does nothing`);

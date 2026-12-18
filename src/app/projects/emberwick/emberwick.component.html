@@ -198,6 +198,9 @@
                   @if (o.frozen) {
                     <span class="held">held</span>
                   }
+                  @if (!o.sold && offerCombines(o.id); as tag) {
+                    <span class="combo-tag" [title]="tag === 'forge' ? 'You own a copy: buying it forges a stronger one' : 'Fuses with something you own'">{{ tag }}</span>
+                  }
                 </div>
               }
             }
@@ -232,6 +235,8 @@
                     class="pitem r-{{ d.rarity }}"
                     [class.ghosted]="drag?.active && drag?.uid === it.uid"
                     [class.sel]="inspect?.kind === 'item' && $any(inspect).uid === it.uid"
+                    [class.combinable]="dragCombines(it)"
+                    [class.combine-hot]="drag?.over === 'combine' && drag?.into === it.uid"
                     [style.--x]="it.x"
                     [style.--y]="it.y"
                     [style.--w]="dims(it.id, it.rot)[0]"
@@ -244,6 +249,9 @@
                     @if (d.cooldown) {
                       <span class="cd-tag">{{ d.cooldown }}s</span>
                     }
+                    @if ((it.lvl ?? 1) > 1) {
+                      <span class="lvl-tag">{{ stars(it.lvl ?? 1) }}</span>
+                    }
                   </div>
                 }
               }
@@ -255,8 +263,19 @@
               <div class="bench-slots">
                 @for (b of r.bench; track b.uid) {
                   @if (item(b.id); as d) {
-                    <div class="bitem r-{{ d.rarity }}" [style.--accent]="itemAccent(d)" [title]="d.name" (pointerdown)="dragStart($event, 'bench', b.id, b.uid, -1, false)">
+                    <div
+                      class="bitem r-{{ d.rarity }}"
+                      [attr.data-uid]="b.uid"
+                      [class.combinable]="dragCombines(b)"
+                      [class.combine-hot]="drag?.over === 'combine' && drag?.into === b.uid"
+                      [style.--accent]="itemAccent(d)"
+                      [title]="d.name"
+                      (pointerdown)="dragStart($event, 'bench', b.id, b.uid, -1, false)"
+                    >
                       <span class="ico" [innerHTML]="icon('item', d.id)"></span>
+                      @if ((b.lvl ?? 1) > 1) {
+                        <span class="lvl-tag">{{ stars(b.lvl ?? 1) }}</span>
+                      }
                     </div>
                   }
                 }
@@ -284,7 +303,7 @@
               <div class="card-head" [style.--accent]="itemAccent(ins.def)">
                 <span class="ico big" [innerHTML]="icon('item', ins.def.id)"></span>
                 <div>
-                  <h3 class="r-{{ ins.def.rarity }}">{{ ins.def.name }}</h3>
+                  <h3 class="r-{{ ins.def.rarity }}">{{ ins.def.name }}@if (ins.uid >= 0 && lvlOf(ins.uid) > 1) { <span class="lvl-star">{{ stars(lvlOf(ins.uid)) }}</span> }</h3>
                   <div class="sub">{{ ins.def.rarity }} {{ ins.def.kind }} · {{ ins.def.size[0] }}×{{ ins.def.size[1] }}@if (ins.def.cooldown) { · every {{ ins.def.cooldown }}s }</div>
                 </div>
               </div>
@@ -292,6 +311,22 @@
                 <div class="bits">@for (b of statBits(ins.def.stats); track b) {<span>{{ b }}</span>}</div>
               }
               <div class="rules" [innerHTML]="rich(ins.def.text)"></div>
+              @if (ins.uid >= 0 && lvlOf(ins.uid) > 1) {
+                <p class="forge-note">Forged {{ stars(lvlOf(ins.uid)) }}: damage, healing, stacks and stat bonuses {{ levelPowerText(lvlOf(ins.uid)) }}.</p>
+              }
+              @if (recipeHints(ins.def.id); as hints) {
+                @if (hints.length) {
+                  <div class="recipes">
+                    @for (h of hints; track h.partner) {
+                      @if (h.makes) {
+                        <div>Fused from {{ h.partner }}.</div>
+                      } @else {
+                        <div>+ {{ h.partner }} → <b>{{ h.result }}</b></div>
+                      }
+                    }
+                  </div>
+                }
+              }
               @if (ins.def.sets.length) {
                 <div class="tags">
                   @for (s of ins.def.sets; track s) {
@@ -317,8 +352,18 @@
                   @if (ins.where === 'bench') {
                     <button class="btn" type="button" (click)="autoPlace(ins.uid)">Pack</button>
                   }
+                  @for (c of combineOptions(ins.def.id, ins.uid, ins.where); track c.uid) {
+                    <button
+                      class="btn primary"
+                      type="button"
+                      (click)="combineInto(ins.where, ins.uid, ins.key, c.uid)"
+                      [disabled]="ins.where === 'shop' && run.gold < offerPrice(ins.key)"
+                    >
+                      {{ ins.where === 'shop' ? 'Buy & ' + c.label.charAt(0).toLowerCase() + c.label.slice(1) : c.label }}
+                    </button>
+                  }
                   @if (ins.where === 'pack' || ins.where === 'bench') {
-                    <button class="btn" type="button" (click)="sellItem(ins.uid)">Sell <span class="coin"></span>{{ sellPrice(ins.def.id) }}</button>
+                    <button class="btn" type="button" (click)="sellItem(ins.uid)">Sell <span class="coin"></span>{{ sellPrice(ins.def.id, ins.uid) }}</button>
                   }
                 </div>
               }
@@ -569,6 +614,7 @@
             <li><b>You don’t fight. Your backpack does.</b> Every item with a timer acts on its own. Your job is what goes in the bag and where.</li>
             <li><b>Space is the price.</b> Items take up cells. Click a <b>+</b> cell beside your backpack to buy more room. Drag to rearrange, <kbd>R</kbd> or right-click to rotate. Some items care what they touch.</li>
             <li><b>Sets.</b> Carry 2, 4 or 6 items of a set to wake its bonuses. Two sets that feed each other beat a bag of nice things.</li>
+            <li><b>Forge and fuse.</b> Drop an item onto a copy of itself to forge it a star higher: ★★ hits 1.5× as hard, ★★★ 2.1×. Some pairs of different items fuse into something new; an item’s card lists what it fuses with. A fused item takes the lower star of its two parts.</li>
             <li><b>Every fifth room is a boss.</b> Beat it and choose a boon: a permanent gift that takes no room.</li>
             <li><b>Lose a fight, lose a life.</b> In the Descent you face the same room again. At the Rival Fire you move on to the next rival.</li>
             <li><b>The Rival Fire</b> pits you against builds other players carried at the same point. Yours is left behind for them, too. Both fighters get extra health there, more each bout, so duels last long enough to matter.</li>

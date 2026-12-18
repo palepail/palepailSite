@@ -1742,6 +1742,74 @@
       justify-content: center;
     }
   }
+
+  /* ---- forging and fusion ---- */
+  .bitem {
+    position: relative;
+  }
+
+  .lvl-tag {
+    position: absolute;
+    left: 3px;
+    top: 1px;
+    font-size: 0.7rem;
+    line-height: 1;
+    letter-spacing: -0.05em;
+    color: var(--legendary);
+    text-shadow: 0 1px 2px #000;
+    pointer-events: none;
+  }
+
+  .pitem.combinable,
+  .bitem.combinable {
+    box-shadow:
+      0 0 0 2px color-mix(in srgb, var(--legendary) 60%, transparent),
+      0 2px 6px rgba(0, 0, 0, 0.55);
+  }
+
+  .pitem.combine-hot,
+  .bitem.combine-hot {
+    filter: brightness(1.35);
+    box-shadow:
+      0 0 0 3px var(--legendary),
+      0 0 18px rgba(234, 174, 78, 0.6);
+  }
+
+  .combo-tag {
+    position: absolute;
+    top: 3px;
+    left: 5px;
+    font-size: 0.62rem;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--legendary);
+  }
+
+  .lvl-star {
+    color: var(--legendary);
+    font-size: 0.8em;
+    margin-left: 0.25em;
+  }
+
+  .forge-note {
+    margin: 0.4rem 0 0;
+    font-size: 0.85rem;
+    color: var(--legendary);
+  }
+
+  .recipes {
+    margin-top: 0.5rem;
+    padding: 0.35rem 0.5rem;
+    border: 1px dashed var(--line-2);
+    border-radius: 4px;
+    font-size: 0.85rem;
+    color: var(--dim);
+
+    b {
+      color: var(--bone);
+      font-weight: 500;
+    }
+  }
 }
 
 @keyframes ew-flicker {
