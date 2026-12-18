@@ -11,8 +11,9 @@
  *   --endless     let runs continue to round 30 (adds an endless section)
  *   --no-arena    skip the ghost tournament
  *   --seed=N      base seed (default 1)
+ *   --combo=N     how much the shop bots play for mechanic synergy (default 1; 0 = set-only bots)
  *   --S.key=N     override a SCALING knob for this run (e.g. --S.hpGrowth=1.2), --B.key=N for
- *                 SCALING.boss, --E.key=N for ECON: for exploring before editing the source
+ *                 SCALING.boss, --E.key=N for ECON, --C.key=N for BOT_COMBO: for exploring before editing the source
  */
 import { Battle } from '../../src/app/projects/emberwick/core/battle';
 import {
@@ -27,6 +28,7 @@ import {
 } from '../../src/app/projects/emberwick/core/content/index';
 import {
   BotStyle,
+  BOT_COMBO,
   ECON,
   botShop,
   buildGhostUnit,
@@ -76,10 +78,11 @@ const SCALE = opt('scale', 1);
 const BRIEF = flag('brief');
 const ENDLESS = flag('endless');
 const BASE_SEED = opt('seed', 1);
+const COMBO = opt('combo', 1);
 for (const a of ARGS) {
-  const m = /^--([SBE])\.(\w+)=(.+)$/.exec(a);
+  const m = /^--([SBEC])\.(\w+)=(.+)$/.exec(a);
   if (!m) continue;
-  const target = (m[1] === 'S' ? SCALING : m[1] === 'B' ? SCALING.boss : ECON) as unknown as Record<string, number>;
+  const target = (m[1] === 'S' ? SCALING : m[1] === 'B' ? SCALING.boss : m[1] === 'C' ? BOT_COMBO : ECON) as unknown as Record<string, number>;
   target[m[2]] = Number(m[3]);
 }
 const MAX_ROUND = ENDLESS ? 30 : ECON.descentRounds;
@@ -276,7 +279,7 @@ let competentRuns = 0;
 function playRun(heroId: HeroId, arch: Archetype, focus: string[], seed: number, keys: string[], recDamage: boolean): void {
   const rng = new Rng(mix(seed, 77));
   const run = newRun('descent', heroId, 'bot', seed);
-  const style: BotStyle = { focus, greed: 0.5 + rng.next() * 0.3 };
+  const style: BotStyle = { focus, greed: 0.5 + rng.next() * 0.3, combo: COMBO };
   const competent = arch === 'focused' || arch === 'affinity';
   const gs = keys.map(group);
   const everHeld = new Set<string>();
@@ -680,7 +683,7 @@ if (!flag('no-arena')) {
     const rng = new Rng(mix(BASE_SEED, round, 4242));
     for (const hero of HERO_IDS) {
       for (let k = 0; k < Math.max(40, N(80)); k++) {
-        const style = randomBotStyle(hero, rng);
+        const style = { ...randomBotStyle(hero, rng), combo: COMBO };
         const g = growGhost(hero, style, round, rng.int(0x7fffffff) + 1);
         ghosts.push({ hero, focus: style.focus, unit: buildGhostUnit(g) });
       }

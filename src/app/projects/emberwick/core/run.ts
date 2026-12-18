@@ -21,6 +21,7 @@ import {
   UnitBuild,
 } from './types';
 import { BOONS, BOON_BY_ID, HERO_BY_ID, ITEMS, ITEM_BY_ID, SETS, SET_BY_ID, roundHpFactor } from './content';
+import { BuildProfile, MechanicSource, Mechanics, buildProfile, mechanicsOf, synergyScore } from './synergy';
 
 /** Every economy knob in one place so a balance pass can tune it. */
 export const ECON = {
@@ -651,6 +652,42 @@ export interface BotStyle {
   focus: string[];
   /** 0..1: how much of its gold it spends on backpack cells when it runs out of room. */
   greed: number;
+  /** How much the bot cares about mechanic synergy (items that feed on what the build already
+   *  produces, across sets). 0 ignores it; 1 is a player who plays for combos. Default 1. */
+  combo?: number;
+}
+
+/** How combo-aware bots weigh mechanic synergy (see itemValue). Exported for balance scripts. */
+export const BOT_COMBO = {
+  /** Value bonus per point of synergy score… */
+  perPoint: 0.25,
+  /** …up to this many points. */
+  cap: 4,
+  /** Value lost by an item that only feeds on things the build does not make. */
+  starved: 0.3,
+  /** The bonus a typical buy gets anyway; dividing it out keeps the bot's buy thresholds honest. */
+  typical: 0,
+};
+
+const MECHANICS = new Map<string, Mechanics>();
+function mechanics(key: string, src: MechanicSource | undefined): Mechanics | null {
+  if (!src) return null;
+  let m = MECHANICS.get(key);
+  if (!m) MECHANICS.set(key, (m = mechanicsOf(src)));
+  return m;
+}
+
+/** What the build's backpack, hero passive, boons and active set bonuses produce and feed on. */
+export function botProfile(run: RunState, counts: Record<string, number>): BuildProfile {
+  const list: (Mechanics | null)[] = run.items.map((i) => mechanics(`item:${i.id}`, ITEM_BY_ID[i.id]));
+  list.push(mechanics(`hero:${run.heroId}`, HERO_BY_ID[run.heroId]?.passive));
+  for (const b of run.boons) list.push(mechanics(`boon:${b}`, BOON_BY_ID[b]));
+  for (const [setId, n] of Object.entries(counts)) {
+    for (const tier of SET_BY_ID[setId]?.tiers ?? []) {
+      if (n >= tier.count) list.push(mechanics(`set:${setId}:${tier.count}`, tier));
+    }
+  }
+  return buildProfile(list.filter((m): m is Mechanics => !!m));
 }
 
 /** What a backpack cell is worth to the bot when it prices an item's footprint. */
@@ -660,7 +697,7 @@ const BOT_CELL_WORTH = 4.5;
  * Rough worth of an item to this bot, before price. Items are balanced so that power follows
  * shop cost plus footprint, so that is the base; what the bot really shops for is synergy.
  */
-function itemValue(def: ItemDef, run: RunState, style: BotStyle, counts: Record<string, number>): number {
+function itemValue(def: ItemDef, run: RunState, style: BotStyle, counts: Record<string, number>, profile: BuildProfile): number {
   let v = def.cost + BOT_CELL_WORTH * def.size[0] * def.size[1];
   let syn = 1;
   for (const s of def.sets) {
@@ -672,6 +709,15 @@ function itemValue(def: ItemDef, run: RunState, style: BotStyle, counts: Record<
     } else if (have > 0) syn = Math.max(syn, 1.15);
   }
   v *= syn;
+  const combo = style.combo ?? 1;
+  if (combo > 0) {
+    // Combo pieces: worth up to double when they plug into the build; an item that only feeds on
+    // things nothing in the build makes is worth less (until the pieces it needs turn up).
+    const { score, starved } = synergyScore(mechanics(`item:${def.id}`, def)!, profile);
+    const C = BOT_COMBO;
+    v *= (1 + combo * C.perPoint * Math.min(score, C.cap)) / (1 + combo * C.perPoint * C.typical);
+    if (starved) v *= 1 - combo * C.starved;
+  }
   if (!def.cooldown && !def.stats && def.run) v *= run.round < 8 ? 1.2 : 0.5;
   if (def.kind === 'weapon') {
     const weapons = run.items.reduce((n, i) => n + (ITEM_BY_ID[i.id]?.kind === 'weapon' ? 1 : 0), 0);
@@ -682,9 +728,9 @@ function itemValue(def: ItemDef, run: RunState, style: BotStyle, counts: Record<
 }
 
 /** Value for money: the real price of an item includes the backpack cells it will sit on. */
-function offerScore(def: ItemDef, price: number, run: RunState, style: BotStyle, counts: Record<string, number>): number {
+function offerScore(def: ItemDef, price: number, run: RunState, style: BotStyle, counts: Record<string, number>, profile: BuildProfile): number {
   const area = def.size[0] * def.size[1];
-  return itemValue(def, run, style, counts) / (price + area * Math.max(3, cellCost(run)));
+  return itemValue(def, run, style, counts, profile) / (price + area * Math.max(3, cellCost(run)));
 }
 
 /** Spend the run's gold the way a competent-but-not-perfect player would. */
@@ -695,11 +741,12 @@ export function botShop(run: RunState, rng: Rng, style: BotStyle): void {
   let saving = false;
   for (let guard = 0; guard < 40; guard++) {
     const counts = setCounts(ownedIds(run));
+    const profile = botProfile(run, counts);
     const offers = run.shop
       .filter((o) => !o.sold && !skip.has(o.key))
       .map((o) => ({ o, def: ITEM_BY_ID[o.id], v: 0 }))
       .filter((c) => !!c.def);
-    for (const c of offers) c.v = offerScore(c.def, c.o.price, run, style, counts) * (0.95 + rng.next() * 0.1);
+    for (const c of offers) c.v = offerScore(c.def, c.o.price, run, style, counts, profile) * (0.95 + rng.next() * 0.1);
     offers.sort((x, y) => y.v - x.v);
     const best = offers[0];
     // Look for something better before settling for filler.
@@ -710,7 +757,7 @@ export function botShop(run: RunState, rng: Rng, style: BotStyle): void {
       if (plan && run.gold >= price + planCost(run, plan.length)) {
         botUnlock(run, plan);
         if (buy(run, best.o.key).ok) continue;
-      } else if (run.gold >= price && botSwap(run, style, best.def, counts)) {
+      } else if (run.gold >= price && botSwap(run, style, best.def, counts, profile)) {
         if (buy(run, best.o.key).ok) continue;
       } else if (plan && best.v > 1.7 && price + planCost(run, plan.length) <= run.gold + 2 * fightGold(run, true)) {
         // Worth waiting for: reserve it, put what is left into the room it needs, buy it next shop.
@@ -805,11 +852,11 @@ function botBuyAnyCell(run: RunState, rng: Rng): boolean {
   return buyCell(run, options[0][0], options[0][1]);
 }
 
-function botSwap(run: RunState, style: BotStyle, def: ItemDef, counts: Record<string, number>): boolean {
+function botSwap(run: RunState, style: BotStyle, def: ItemDef, counts: Record<string, number>, profile: BuildProfile): boolean {
   const mine = run.items
-    .map((it) => ({ it, v: itemValue(ITEM_BY_ID[it.id], run, style, counts) }))
+    .map((it) => ({ it, v: itemValue(ITEM_BY_ID[it.id], run, style, counts, profile) }))
     .sort((a, b) => a.v - b.v);
-  const incoming = itemValue(def, run, style, counts);
+  const incoming = itemValue(def, run, style, counts, profile);
   const worst = mine[0];
   if (!worst || worst.v * 1.5 > incoming) return false;
   const saved = { ...worst.it };
