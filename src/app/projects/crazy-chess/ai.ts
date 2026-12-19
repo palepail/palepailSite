@@ -17,6 +17,7 @@ import {
   captureSquare,
   fileOf,
   legalMoves,
+  movingPiece,
   neighbours,
   rankOf,
 } from './engine/engine';
@@ -43,18 +44,25 @@ export function evaluate(state: State): number {
   if (state.winner === 'b') return -WIN;
   if (state.winner === 'draw') return 0;
   let score = 0;
+  const lives = state.rules.lives;
   for (let s = 0; s < 64; s++) {
-    const piece = state.board[s];
-    if (!piece) continue;
-    const sign = piece.c === 'w' ? 1 : -1;
-    if (piece.k & K) continue;
-    let value = pieceValue(piece.k);
-    // Central files and ranks are worth a little; pawns are worth more the further they get.
+    const cell = state.board[s];
+    if (cell.length === 0) continue;
     const f = fileOf(s);
     const r = rankOf(s);
-    value += (3.5 - Math.abs(3.5 - f)) * 4 + (3.5 - Math.abs(3.5 - r)) * 4;
-    if (piece.k & P) value += (piece.c === 'w' ? r : 7 - r) * 6;
-    score += sign * value;
+    for (const piece of cell) {
+      if (piece.k & K) continue;
+      const sign = piece.c === 'w' ? 1 : -1;
+      let value = pieceValue(piece.k);
+      // A piece that will come back once is worth half as much again.
+      if (lives && !piece.spent) value *= 1.5;
+      // Central files and ranks are worth a little; pawns are worth more the further they get.
+      value += (3.5 - Math.abs(3.5 - f)) * 4 + (3.5 - Math.abs(3.5 - r)) * 4;
+      if (piece.k & P) value += (piece.c === 'w' ? r : 7 - r) * 6;
+      score += sign * value;
+    }
+    // Two pieces on one square can be lost to a single capture.
+    if (cell.length > 1) score -= (cell[0].c === 'w' ? 1 : -1) * 40;
   }
   // A piece in hand is nearly as good as one on the board.
   HAND_KINDS.forEach((kind, i) => {
@@ -72,8 +80,8 @@ function searchMoves(state: State, full: boolean): Move[] {
   let keep = moves;
   if (!full && state.rules.drops && moves.some((m) => m.drop)) {
     const hot = new Set<number>([27, 28, 35, 36]);
-    state.board.forEach((p, s) => {
-      if (p && p.k & K) for (const n of neighbours(s, state.rules.wrap)) hot.add(n);
+    state.board.forEach((cell, s) => {
+      if (cell.some((p) => p.k & K)) for (const n of neighbours(s, state.rules.wrap)) hot.add(n);
     });
     keep = moves.filter((m) => !m.drop || hot.has(m.to));
     if (keep.length === 0) keep = moves;
@@ -81,10 +89,10 @@ function searchMoves(state: State, full: boolean): Move[] {
   const score = (m: Move): number => {
     const cap = captureSquare(state, m);
     if (cap >= 0) {
-      const victim = state.board[cap]!;
-      if (victim.k & K) return 100_000;
-      const mover = state.board[m.from]!;
-      return 1000 + pieceValue(victim.k) - pieceValue(mover.k) / 10;
+      const victims = state.board[cap];
+      if (victims.some((p) => p.k & K)) return 100_000;
+      const gain = victims.reduce((sum, p) => sum + pieceValue(p.k), 0);
+      return 1000 + gain - pieceValue(movingPiece(state, m)!.k) / 10;
     }
     if (m.promo) return 800 + VALUE[m.promo];
     if (m.drop) return 50;

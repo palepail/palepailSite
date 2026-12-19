@@ -121,12 +121,11 @@
               class="cc-sq"
               [class.dark]="cell.dark"
               [class.blocked]="cell.blocked"
-              [class.sel]="cell.selected"
               [class.last]="cell.last"
               [class.danger]="cell.danger"
               [class.t-move]="cell.target === 'move'"
               [class.t-capture]="cell.target === 'capture'"
-              [class.t-merge]="cell.target === 'merge'"
+              [class.t-friend]="cell.target === 'friend'"
               [attr.aria-label]="cell.blocked ? 'Blocked square' : cell.label || 'Empty square'"
               (click)="clickSquare(cell.sq)"
             >
@@ -136,36 +135,55 @@
               @if (cell.file) {
                 <span class="cc-coord cc-file">{{ cell.file }}</span>
               }
-              @if (cell.kinds.length) {
+              @for (p of cell.pieces; track p.id; let i = $index) {
                 <span
                   class="cc-piece"
-                  [class.w]="cell.color === 'w'"
-                  [class.b]="cell.color === 'b'"
-                  [class.resting]="cell.resting"
-                  [class.merged]="cell.kinds.length > 1"
+                  [class.w]="p.color === 'w'"
+                  [class.b]="p.color === 'b'"
+                  [class.sel]="p.selected"
+                  [class.resting]="p.resting"
+                  [class.merged]="p.kinds.length > 1"
+                  [class.pair-a]="cell.pieces.length > 1 && i === 0"
+                  [class.pair-b]="cell.pieces.length > 1 && i === 1"
                 >
                   <svg viewBox="0 0 45 45" aria-hidden="true">
-                    <path [attr.d]="paths[cell.kinds[0]]" />
+                    <path [attr.d]="paths[p.kinds[0]]" />
                   </svg>
-                  @if (cell.kinds.length > 1) {
+                  @if (p.kinds.length > 1) {
                     <span class="cc-badges">
-                      @for (kind of cell.kinds.slice(1); track kind) {
+                      @for (kind of p.kinds.slice(1); track kind) {
                         <svg viewBox="0 0 45 45" aria-hidden="true">
                           <path [attr.d]="paths[kind]" />
                         </svg>
                       }
                     </span>
                   }
+                  @if (p.lastLife) {
+                    <span class="cc-life" title="On its last life"></span>
+                  }
                 </span>
               }
             </button>
           }
 
-          @if (promo()) {
+          @if (choiceKind() === 'friend') {
+            <div class="cc-promo" role="dialog" aria-label="Merge or share the square">
+              <p>Your own piece is there</p>
+              <div>
+                <button type="button" class="cc-btn cc-accent" (click)="chooseFriend(false)">
+                  Merge into one
+                </button>
+                <button type="button" class="cc-btn cc-accent" (click)="chooseFriend(true)">
+                  Share the square
+                </button>
+              </div>
+              <button type="button" class="cc-btn" (click)="cancelChoice()">Cancel</button>
+            </div>
+          } @else if (choiceKind() === 'promo') {
             <div class="cc-promo" role="dialog" aria-label="Choose a promotion">
               <p>Promote to</p>
               <div>
-                @for (kind of promoKinds; track kind) {
+                @for (kind of promoKinds(); track kind) {
                   <button
                     type="button"
                     class="cc-hand-piece"
@@ -178,7 +196,7 @@
                   </button>
                 }
               </div>
-              <button type="button" class="cc-btn" (click)="cancelPromo()">Cancel</button>
+              <button type="button" class="cc-btn" (click)="cancelChoice()">Cancel</button>
             </div>
           }
         </div>
@@ -212,6 +230,9 @@
         <p class="cc-status" [class.over]="winner()" role="status">{{ status() }}</p>
         @if (warning()) {
           <p class="cc-warning" role="alert">{{ warning() }}</p>
+        }
+        @if (wallNote()) {
+          <p class="cc-note cc-wall-note">{{ wallNote() }}</p>
         }
         @if (error()) {
           <p class="cc-error" role="alert">{{ error() }}</p>

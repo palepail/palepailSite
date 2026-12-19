@@ -260,6 +260,11 @@ h2 {
   text-transform: uppercase;
 }
 
+.cc-wall-note {
+  margin-top: 8px !important;
+  font-weight: 600;
+}
+
 .cc-note {
   margin: 0;
   font-size: 0.9rem;
@@ -347,10 +352,6 @@ h2 {
   background: #b89a45;
 }
 
-.cc-sq.sel {
-  background: var(--cc-gold);
-}
-
 .cc-sq.danger {
   background: #e2574c;
 }
@@ -372,7 +373,7 @@ h2 {
 }
 
 .cc-sq.t-capture::after,
-.cc-sq.t-merge::after {
+.cc-sq.t-friend::after {
   content: '';
   position: absolute;
   inset: 6%;
@@ -381,7 +382,7 @@ h2 {
   pointer-events: none;
 }
 
-.cc-sq.t-merge::after {
+.cc-sq.t-friend::after {
   border-color: var(--cc-good);
   border-style: dashed;
 }
@@ -438,6 +439,54 @@ svg path {
   fill: #241a2e;
   stroke: #fdf8ec;
   stroke-width: 1.1;
+}
+
+/* The selected piece gets a gold disc behind it (a square can hold two, so the square can't). */
+.cc-piece.sel::before {
+  content: '';
+  position: absolute;
+  inset: 2%;
+  z-index: -1;
+  border-radius: 50%;
+  background: var(--cc-gold);
+  box-shadow: 0 0 0 2px var(--cc-ink);
+}
+
+.cc-piece {
+  z-index: 0;
+}
+
+/* Two pieces sharing a square: each at two-thirds size, in opposite corners. */
+.cc-piece.pair-a,
+.cc-piece.pair-b {
+  position: absolute;
+  width: 64%;
+  height: 64%;
+}
+
+.cc-piece.pair-a {
+  top: 1%;
+  left: 1%;
+}
+
+.cc-piece.pair-b {
+  right: 1%;
+  bottom: 1%;
+  z-index: 1;
+}
+
+/* Under the two-lives rule: a piece that has already come back once. */
+.cc-life {
+  position: absolute;
+  top: 2%;
+  right: 2%;
+  width: 22%;
+  height: 22%;
+  min-width: 8px;
+  min-height: 8px;
+  border-radius: 50%;
+  background: var(--cc-accent);
+  border: 1.5px solid #fff;
 }
 
 /* A piece that must sit this turn out (the no-repeat rule). */
@@ -567,6 +616,8 @@ svg path {
 
 .cc-promo > div {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
   gap: 10px;
 }
 

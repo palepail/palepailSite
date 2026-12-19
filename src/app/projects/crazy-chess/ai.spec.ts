@@ -21,13 +21,14 @@ const at = (name: string) => 'abcdefgh'.indexOf(name[0]) + (Number(name[1]) - 1)
 
 function position(rules: Partial<Rules>, pieces: Record<string, string>, turn: Color = 'w'): State {
   const state = initialState({ ...NO_RULES, ...rules }, 1);
-  state.board = new Array(64).fill(null);
+  state.board = new Array(64).fill([]);
   state.blocked = new Array(64).fill(false);
   const kinds: Record<string, number> = { P, N, B, R, Q, K };
+  let id = 100;
   for (const [name, spec] of Object.entries(pieces)) {
     let k = 0;
     for (const letter of spec.slice(1)) k |= kinds[letter];
-    state.board[at(name)] = { c: spec[0] as Color, k, m: true };
+    state.board[at(name)] = [{ id: id++, c: spec[0] as Color, k, m: true, home: at(name) }];
   }
   state.turn = turn;
   return state;
@@ -44,7 +45,7 @@ describe('computer player', () => {
   it('scores the start as level and a missing queen as losing', () => {
     const start = initialState(NO_RULES);
     expect(evaluate(start)).toBe(0);
-    start.board[at('d8')] = null;
+    start.board[at('d8')] = [];
     expect(evaluate(start)).toBeGreaterThan(800);
   });
 
@@ -90,6 +91,8 @@ describe('computer player', () => {
       atomic: true,
       frenzy: true,
       upgrade: true,
+      lives: true,
+      share: true,
     };
     let s = initialState(all, 5);
     for (let i = 0; i < 24 && !s.winner; i++) {

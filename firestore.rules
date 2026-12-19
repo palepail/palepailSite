@@ -208,7 +208,7 @@ service cloud.firestore {
                      (resource.data.status == 'playing' &&
                       request.resource.data.moves.size() == resource.data.moves.size() + 1 &&
                       request.resource.data.moves[request.resource.data.moves.size() - 1] is string &&
-                      request.resource.data.moves[request.resource.data.moves.size() - 1].size() <= 5 &&
+                      request.resource.data.moves[request.resource.data.moves.size() - 1].size() <= 7 &&
                       (resource.data.moves.size() == 0 ||
                        request.resource.data.moves[0:resource.data.moves.size()] == resource.data.moves))) &&
                     (resource.data.status != 'over' || request.resource.data.status == 'over');

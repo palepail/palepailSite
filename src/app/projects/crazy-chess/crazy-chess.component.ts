@@ -23,8 +23,10 @@ import {
   captureSquare,
   initialState,
   kingAttacked,
+  kingSquare,
   legalMoves,
   moveToString,
+  movingPiece,
   other,
   parseMove,
   play,
@@ -49,6 +51,16 @@ export const RULE_INFO: RuleInfo[] = [
     text: 'Move a piece onto one of your own (not the king) to combine them. The new piece moves like both.',
   },
   {
+    key: 'share',
+    name: 'Shared squares',
+    text: 'Two of your pieces can stand on one square and still move separately. A capture there takes both.',
+  },
+  {
+    key: 'lives',
+    name: 'Two lives',
+    text: 'Every piece but the king comes back once after being taken, on its starting square or the nearest free one.',
+  },
+  {
     key: 'drops',
     name: 'Drops',
     text: 'Pieces you capture go to your hand. Spend a turn to place one on any empty square.',
@@ -71,12 +83,12 @@ export const RULE_INFO: RuleInfo[] = [
   {
     key: 'upgrade',
     name: 'Upgrades',
-    text: 'Any piece that reaches the far rank moves up: knight or bishop to rook, rook to queen.',
+    text: 'A piece that reaches the far rank moves up, once per piece: knight or bishop to rook, rook to queen.',
   },
   {
     key: 'blocked',
-    name: 'Blocked squares',
-    text: 'A few squares in the middle are walled off. Nothing lands on them or slides through.',
+    name: 'Moving walls',
+    text: 'A few squares in the middle are walled off, and the walls jump to new squares every two turns.',
   },
   {
     key: 'noRepeat',
@@ -91,19 +103,27 @@ const LEVELS: Record<Level, { ms: number; depth: number }> = {
   hard: { ms: 1500, depth: 6 },
 };
 
-interface Cell {
+interface PieceView {
+  id: number;
+  color: Color;
+  /** Kinds, strongest first. */
+  kinds: number[];
+  selected: boolean;
+  resting: boolean;
+  /** Under the lives rule: this piece has already come back once. */
+  lastLife: boolean;
+}
+
+interface CellView {
   sq: number;
   dark: boolean;
   blocked: boolean;
-  color: Color | null;
-  /** Kinds, strongest first. */
-  kinds: number[];
+  /** One piece, or two sharing the square (the later arrival last). */
+  pieces: PieceView[];
   label: string;
-  selected: boolean;
-  /** A move from the selected piece can land here: plain, capture or merge. */
-  target: '' | 'move' | 'capture' | 'merge';
+  /** A move from the selected piece can land here: plain, capture, or onto a friend. */
+  target: '' | 'move' | 'capture' | 'friend';
   last: boolean;
-  resting: boolean;
   danger: boolean;
   file: string;
   rank: string;
@@ -122,7 +142,6 @@ export class CrazyChessComponent implements OnInit, OnDestroy {
 
   readonly ruleInfo = RULE_INFO;
   readonly handKinds = HAND_KINDS;
-  readonly promoKinds = [16, 8, 4, 2];
   readonly paths = PIECE_PATH;
   readonly kindName = KIND_NAME;
 
@@ -132,9 +151,11 @@ export class CrazyChessComponent implements OnInit, OnDestroy {
   readonly rules = signal<Rules>({ ...NO_RULES, merge: true, drops: true });
   readonly state = signal<State | null>(null);
   readonly moves = signal<string[]>([]);
-  readonly selected = signal<number | null>(null);
+  /** The selected piece: its square and which of the (up to two) pieces there. */
+  readonly selected = signal<{ sq: number; i: number } | null>(null);
   readonly dropKind = signal<number | null>(null);
-  readonly promo = signal<{ from: number; to: number } | null>(null);
+  /** Moves to one square that need a choice: merge or share, and/or what to promote to. */
+  readonly choice = signal<Move[] | null>(null);
   readonly thinking = signal(false);
 
   // Online
@@ -229,6 +250,13 @@ export class CrazyChessComponent implements OnInit, OnDestroy {
     return '';
   });
 
+  /** A reminder that the walls are about to move (they jump after Black's turn). */
+  readonly wallNote = computed(() => {
+    const state = this.state();
+    if (!state || !state.rules.blocked || this.winner()) return '';
+    return state.turn === 'b' ? 'The walls move after this turn.' : '';
+  });
+
   readonly lastMove = computed<Move | null>(() => {
     const list = this.moves();
     return list.length ? parseMove(list[list.length - 1]) : null;
@@ -240,7 +268,10 @@ export class CrazyChessComponent implements OnInit, OnDestroy {
     const from = this.selected();
     const drop = this.dropKind();
     for (const m of this.legal()) {
-      const match = drop !== null ? m.drop === drop : from !== null && m.from === from;
+      const match =
+        drop !== null
+          ? m.drop === drop
+          : from !== null && m.from === from.sq && (m.i ?? 0) === from.i;
       if (!match) continue;
       const list = byTarget.get(m.to) ?? [];
       list.push(m);
@@ -249,48 +280,58 @@ export class CrazyChessComponent implements OnInit, OnDestroy {
     return byTarget;
   });
 
-  readonly cells = computed<Cell[]>(() => {
+  readonly cells = computed<CellView[]>(() => {
     const state = this.state();
     if (!state) return [];
     const options = this.options();
     const last = this.lastMove();
     const selected = this.selected();
+    const over = !!this.winner();
+    // Pieces the no-repeat rule is resting: moved last turn, and (the rule not being waived)
+    // without a legal move now.
+    const movable = new Set(
+      this.legal()
+        .filter((m) => !m.drop)
+        .map((m) => movingPiece(state, m)!.id),
+    );
     const resting =
-      state.rules.noRepeat && !this.winner()
-        ? state.prev[state.turn].filter((s) => !this.legal().some((m) => m.from === s))
-        : [];
+      state.rules.noRepeat && !over ? state.prev[state.turn].filter((id) => !movable.has(id)) : [];
     const danger: number[] = [];
-    if (!this.winner()) {
+    if (!over) {
       for (const c of ['w', 'b'] as Color[]) {
-        if (kingAttacked(state, c)) {
-          danger.push(state.board.findIndex((p) => p && p.c === c && p.k & K));
-        }
+        if (kingAttacked(state, c)) danger.push(kingSquare(state, c));
       }
     }
     const flipped = this.flipped();
-    const cells: Cell[] = [];
+    const cells: CellView[] = [];
     for (let row = 0; row < 8; row++) {
       for (let col = 0; col < 8; col++) {
         const rank = flipped ? row : 7 - row;
         const file = flipped ? 7 - col : col;
         const s = sq(file, rank);
-        const piece = state.board[s];
+        const cell = state.board[s];
         const moves = options.get(s);
-        let target: Cell['target'] = '';
+        let target: CellView['target'] = '';
         if (moves) {
-          target = captureSquare(state, moves[0]) >= 0 ? 'capture' : piece ? 'merge' : 'move';
+          target = captureSquare(state, moves[0]) >= 0 ? 'capture' : cell.length ? 'friend' : 'move';
         }
         cells.push({
           sq: s,
           dark: (file + rank) % 2 === 0,
           blocked: state.blocked[s],
-          color: piece?.c ?? null,
-          kinds: piece ? kindsOf(piece.k) : [],
-          label: piece ? `${this.sideName(piece.c)} ${describeKinds(piece.k)}` : '',
-          selected: selected === s,
+          pieces: cell.map((p, i) => ({
+            id: p.id,
+            color: p.c,
+            kinds: kindsOf(p.k),
+            selected: selected?.sq === s && selected.i === i,
+            resting: resting.includes(p.id),
+            lastLife: state.rules.lives && !!p.spent && !(p.k & K),
+          })),
+          label: cell.length
+            ? `${this.sideName(cell[0].c)} ${cell.map((p) => describeKinds(p.k)).join(' and ')}`
+            : '',
           target,
           last: !!last && (last.to === s || last.from === s),
-          resting: resting.includes(s),
           danger: danger.includes(s),
           file: row === 7 ? 'abcdefgh'[file] : '',
           rank: col === 0 ? String(rank + 1) : '',
@@ -311,6 +352,18 @@ export class CrazyChessComponent implements OnInit, OnDestroy {
       mine: this.canAct() && state.turn === c,
     });
     return { top: hand(other(bottom)), bottom: hand(bottom) };
+  });
+
+  /** What the choice dialog is asking: merge or share first, then (if needed) the promotion. */
+  readonly choiceKind = computed<'' | 'friend' | 'promo'>(() => {
+    const moves = this.choice();
+    if (!moves) return '';
+    return moves.some((m) => m.share) && moves.some((m) => !m.share) ? 'friend' : 'promo';
+  });
+
+  readonly promoKinds = computed(() => {
+    const moves = this.choice() ?? [];
+    return [16, 8, 4, 2].filter((kind) => moves.some((m) => m.promo === kind));
   });
 
   readonly shareLink = computed(() =>
@@ -416,7 +469,7 @@ export class CrazyChessComponent implements OnInit, OnDestroy {
   private clearSelection(): void {
     this.selected.set(null);
     this.dropKind.set(null);
-    this.promo.set(null);
+    this.choice.set(null);
   }
 
   clickSquare(s: number): void {
@@ -424,14 +477,18 @@ export class CrazyChessComponent implements OnInit, OnDestroy {
     if (!state || !this.canAct()) return;
     const moves = this.options().get(s);
     if (moves) {
-      if (moves.length > 1) this.promo.set({ from: moves[0].from, to: s });
+      if (moves.length > 1) this.choice.set(moves);
       else this.playMove(moves[0]);
       return;
     }
-    const piece = state.board[s];
-    if (piece && piece.c === state.turn && this.selected() !== s) {
+    const cell = state.board[s];
+    if (cell.length > 0 && cell[0].c === state.turn) {
+      // First click takes the top piece of a shared square; clicking again takes the other.
+      const current = this.selected();
       this.dropKind.set(null);
-      this.selected.set(s);
+      if (current?.sq !== s) this.selected.set({ sq: s, i: cell.length - 1 });
+      else if (cell.length > 1) this.selected.set({ sq: s, i: current.i === 0 ? 1 : 0 });
+      else this.selected.set(null);
     } else {
       this.clearSelection();
     }
@@ -444,17 +501,20 @@ export class CrazyChessComponent implements OnInit, OnDestroy {
     this.dropKind.set(this.dropKind() === kind ? null : kind);
   }
 
+  /** Answer the merge-or-share question; a promotion question may follow. */
+  chooseFriend(share: boolean): void {
+    const moves = (this.choice() ?? []).filter((m) => !!m.share === share);
+    if (moves.length === 1) this.playMove(moves[0]);
+    else if (moves.length > 1) this.choice.set(moves);
+  }
+
   choosePromo(kind: number): void {
-    const pending = this.promo();
-    if (!pending) return;
-    const move = this.legal().find(
-      (m) => m.from === pending.from && m.to === pending.to && m.promo === kind,
-    );
+    const move = (this.choice() ?? []).find((m) => m.promo === kind);
     if (move) this.playMove(move);
   }
 
-  cancelPromo(): void {
-    this.promo.set(null);
+  cancelChoice(): void {
+    this.choice.set(null);
   }
 
   private playMove(move: Move): void {
@@ -602,7 +662,7 @@ export class CrazyChessComponent implements OnInit, OnDestroy {
     if (!room) return;
     this.room.set(room);
     // Entries that aren't legal moves are passed over, the same way on every client.
-    const rebuilt = replayLenient(room.rules, room.seed, room.moves ?? []);
+    const rebuilt = replayLenient({ ...NO_RULES, ...room.rules }, room.seed, room.moves ?? []);
     // Keep a selection only while it is still our move in the same position.
     if (rebuilt.played.length !== this.moves().length) this.clearSelection();
     this.state.set(rebuilt.state);
@@ -616,6 +676,7 @@ export class CrazyChessComponent implements OnInit, OnDestroy {
     this.code.set('');
     this.room.set(null);
     this.sending.set(false);
+    this.roomLength = 0;
     localStorage.removeItem('crazychess_room');
   }
 
