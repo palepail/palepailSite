@@ -29,9 +29,89 @@ import { ProjectileService } from './projectile.service';
 import { CollisionService } from './collision.service';
 import { MonkeysSfxService } from './monkeys-sfx.service';
 import { DamageService } from './damage.service';
+import { ImpactService } from './impact.service';
+import { MonkeysNetEvents } from './monkeys-net-events.service';
+import {
+  E,
+  ENTITY_STATES,
+  NetEntity,
+  NetEvent,
+  NetFrame,
+  NetProjectile,
+  NetSlot,
+  TurnDoc,
+  authorityFor,
+  bulletByName,
+  carveCrater,
+  currentHost,
+  gameOutcome,
+  lerpEntity,
+  lerpProjectiles,
+  r1,
+  r3,
+  withSeededRandom,
+} from './monkeys-net';
 
 const TICK_MS = 1000 / 60;
 const MAX_TICKS_PER_FRAME = 5;
+
+/** The simulating client sends a frame every this many ticks (15 a second). */
+const FRAME_EVERY_TICKS = 4;
+const FRAME_MS = TICK_MS * FRAME_EVERY_TICKS;
+/** With nothing changing, a frame still goes out this often so others know we are alive. */
+const KEEPALIVE_MS = 1000;
+/** How long the simulating client may stay silent before someone else takes the turn over. */
+const SILENCE_LIMIT_MS = 8000;
+/** The same, when presence already says that client is gone. */
+const GONE_LIMIT_MS = 2000;
+/** Each client waits this much longer than the one before it, so takeovers don't collide. */
+const TAKEOVER_STAGGER_MS = 3000;
+/** The host waits up to this long for every player to connect before the first turn. */
+const START_WAIT_MS = 10000;
+
+/** How the game service reaches the network; the component wires it to MultiplayerService. */
+export interface MpTransport {
+  publishFrame(frame: NetFrame): void;
+  writeTurn(turn: TurnDoc): Promise<boolean>;
+}
+
+interface MpSession {
+  /** Which game in the room this is; turn documents from another game are ignored. */
+  gameId: number;
+  slots: NetSlot[];
+  myUid: string;
+  mySeat: number;
+  /** The room's original host. */
+  hostUid: string;
+  /** uids currently connected. */
+  present: Set<string>;
+  transport: MpTransport;
+  /** Turn number; 0 until the first turn document arrives. */
+  turn: number;
+  /** Seat whose turn it is. */
+  current: number;
+  /** uid simulating this turn. */
+  authority: string | null;
+  /** We ended the turn and are waiting for the turn document to come back. */
+  awaiting: boolean;
+  over: { winner: number } | null;
+  startedAt: number;
+  // Sending
+  seq: number;
+  ticks: number;
+  lastSent: string;
+  lastSentAt: number;
+  // Receiving
+  lastSeq: number;
+  lastHeardAt: number;
+  from: NetFrame | null;
+  to: NetFrame | null;
+  toAt: number;
+  /** Frames for the next turn that arrived before its turn document. */
+  early: Array<{ frame: NetFrame; from: string }>;
+  prevStates: number[];
+  takingOver: boolean;
+}
 
 @Injectable({
   providedIn: 'root',
@@ -97,6 +177,18 @@ export class MonkeysGameService {
   }
 
   private damageService = inject(DamageService);
+  private impactService = inject(ImpactService);
+  private net = inject(MonkeysNetEvents);
+
+  // Multiplayer: null in single player. See the "Multiplayer" section at the end of the class.
+  private mp: MpSession | null = null;
+  /** Every monkey by seat number — the same order on every client. */
+  private netEntities: (Player | Enemy)[] = [];
+  private projectileIds = new WeakMap<object, number>();
+  private nextProjectileId = 1;
+  private sentTexts = new WeakSet<object>();
+  private sentLog = new WeakSet<object>();
+  private projectileSeenAt = new Map<number, number>();
 
   constructor(
     private spriteService: MonkeysSpriteService,
@@ -201,9 +293,11 @@ export class MonkeysGameService {
   }
 
   async initGame() {
+    this.leaveMultiplayer();
     this.cleanupGame();
     await this.terrainService.loadTerrainMetadata();
     this.terrainService.generateTerrain();
+    this.impactService.depthTerrain = this.terrainService.depthTerrain;
     this.physicsService.initPhysics();
     this.rollWind();
     this.initPlayer();
@@ -233,6 +327,7 @@ export class MonkeysGameService {
     this.equipmentService.applyEquipmentToVehicle(vehicle);
     this.player.vehicle = vehicle;
     this.player.displayName = this.playerName || 'You';
+    this.player.active = true;
     this.player.x = Math.random() * (CONST.TERRAIN_WIDTH - 200) + 100;
     this.player.y =
       CONST.CANVAS_HEIGHT -
@@ -340,6 +435,22 @@ export class MonkeysGameService {
     if (this.currentState !== GameState.PLAYING) return;
 
     const currentTurn = this.getCurrentTurnEntity();
+    if (this.mp) {
+      if (this.mp.awaiting) return;
+      // The turn belongs to one monkey. If it died mid-turn, wait for the dust to settle and
+      // pass the turn on — never start acting for whoever is next in the queue.
+      const designated = this.netEntities[this.mp.current];
+      if (currentTurn?.entity !== designated || designated.health <= 0) {
+        if (
+          !this.projectileService.isProjectileInFlight() &&
+          this.projectileService.explosions.length === 0 &&
+          this.damageService.damageTexts.length === 0
+        ) {
+          this.endTurn(0);
+        }
+        return;
+      }
+    }
     if (!currentTurn) return;
     const entity = currentTurn.entity;
     if (!entity.active) return;
@@ -506,6 +617,7 @@ export class MonkeysGameService {
       case 'turn_start':
         // Check for win condition
         if (
+          !this.mp &&
           this.enemies.every((e) => !e.active) &&
           this.currentState !== GameState.WIN_DELAY &&
           this.currentState !== GameState.WIN
@@ -539,6 +651,7 @@ export class MonkeysGameService {
 
       case 'detonating_mines':
         if (
+          !this.mp &&
           this.enemies.every((e) => !e.active) &&
           this.currentState !== GameState.WIN_DELAY &&
           this.currentState !== GameState.WIN
@@ -975,6 +1088,10 @@ export class MonkeysGameService {
   }
 
   endTurn(actionCost: number = 100) {
+    if (this.mp) {
+      this.mpEndTurn(actionCost);
+      return;
+    }
     if (this.turnService._turnQueue.length === 0) return;
 
     // Normalize delays first
@@ -1080,10 +1197,23 @@ export class MonkeysGameService {
   }
 
   private tick(deltaTime: number) {
+    if (!this.mp) {
+      this.simulate(deltaTime);
+      return;
+    }
+    if (this.mpBeforeTick()) {
+      this.simulate(deltaTime);
+      this.mpAfterSimulate();
+    }
+  }
+
+  /** One 60 Hz step of the real game. In multiplayer only the client running the turn does this. */
+  private simulate(deltaTime: number) {
     const now = Date.now();
 
     // Check for game over early
     if (
+      !this.mp &&
       this.player.health <= 0 &&
       this.currentState !== GameState.GAME_OVER_DELAY &&
       this.currentState !== GameState.GAME_OVER
@@ -1271,6 +1401,7 @@ export class MonkeysGameService {
   }
 
   handleInput(keys: { [key: string]: boolean }) {
+    if (this.mp && !this.mpIsMyTurn) return;
     if (this.currentState === GameState.PLAYING) {
       const isOnTerrain = this.collisionService.isGrounded(
         this.player,
@@ -1549,6 +1680,7 @@ export class MonkeysGameService {
     this.detonationPhase = 'panning';
     this.detonationPanMs = Date.now();
     this.panToPosition = batch.centroid;
+    this.net.push({ k: 'pan', x: r1(batch.centroid.x), y: r1(batch.centroid.y) });
   }
 
   private groupMinesByBatch(
@@ -1741,6 +1873,17 @@ export class MonkeysGameService {
     name: EmoteName,
     opts?: { loop?: boolean; loopDelayMs?: number; zLayer?: 'front' | 'behind' },
   ): void {
+    // The poison grumble is worked out locally by every client, so it isn't sent.
+    if (name !== 'grumble') {
+      this.net.push({
+        k: 'emote',
+        e: this.net.seatOf(entity),
+        name,
+        loop: opts?.loop ?? false,
+        delay: opts?.loopDelayMs,
+        z: opts?.zLayer ?? 'behind',
+      });
+    }
     entity.emote = {
       name,
       startTime: Date.now(),
@@ -1830,6 +1973,8 @@ export class MonkeysGameService {
 
   /** Returns true if a win/loss transition was triggered by poison damage. */
   private checkPoisonWinLoss(): boolean {
+    // Multiplayer decides the outcome when the turn ends, in one place, for everyone.
+    if (this.mp) return false;
     if (this.enemies.every((e) => !e.active)) {
       if (this.currentState !== GameState.WIN_DELAY && this.currentState !== GameState.WIN) {
         this.currentState = GameState.WIN_DELAY;
@@ -1895,6 +2040,945 @@ export class MonkeysGameService {
     if (!this.isPlayerTurn()) return base;
     const modifier = this.player.vehicle.actionDelay ?? 0;
     return Math.round(base * (1 + modifier / 100));
+  }
+
+  // ══════════════════════════════════════════════════════════════════════════════════════════
+  // Multiplayer
+  //
+  // For each turn one client — the "authority" — runs the game exactly as in single player. It
+  // sends everyone else small frames of what is happening, and when the turn ends it writes the
+  // whole game state to the room's turn document. The other clients never simulate: they draw the
+  // frames, and adopt the turn document when it arrives. Even the client that wrote the document
+  // waits for it to come back before moving on, so the document is the only thing that ever
+  // advances the game.
+  //
+  // The authority is the player whose monkey is up; the host runs computer players, and takes
+  // over for players who have gone.
+  // ══════════════════════════════════════════════════════════════════════════════════════════
+
+  private mpLastDoc: TurnDoc | null = null;
+  private mpEntries: TurnEntity[] | null = null;
+
+  get isMultiplayer(): boolean {
+    return this.mp !== null;
+  }
+
+  /** True when this client's own monkey is up and it is the one simulating. */
+  get mpIsMyTurn(): boolean {
+    const mp = this.mp;
+    return (
+      !!mp &&
+      !mp.over &&
+      !mp.awaiting &&
+      mp.turn > 0 &&
+      mp.authority === mp.myUid &&
+      mp.current === mp.mySeat
+    );
+  }
+
+  /** What the screen should say about the multiplayer game, or null in single player. */
+  get mpStatus(): {
+    started: boolean;
+    myTurn: boolean;
+    currentName: string;
+    out: boolean;
+    over: boolean;
+    won: boolean;
+    winnerName: string;
+  } | null {
+    const mp = this.mp;
+    if (!mp) return null;
+    const winner = mp.over && mp.over.winner >= 0 ? mp.slots[mp.over.winner] : null;
+    return {
+      started: mp.turn > 0,
+      myTurn: this.mpIsMyTurn,
+      currentName: mp.slots[mp.current]?.name ?? '',
+      out: mp.turn > 0 && this.player.health <= 0,
+      over: !!mp.over,
+      won: !!mp.over && mp.over.winner === mp.mySeat,
+      winnerName: winner?.name ?? '',
+    };
+  }
+
+  leaveMultiplayer(): void {
+    this.mp = null;
+    this.mpLastDoc = null;
+    this.mpEntries = null;
+    this.netEntities = [];
+    this.net.reset();
+    this.net.seatOf = () => -1;
+  }
+
+  /** Build a monkey's vehicle from its seat. Every client gets the same result from the same seat. */
+  private buildSeatVehicle(slot: NetSlot): Vehicle {
+    const choice = CONST.SELECTABLE_VEHICLES[slot.vehicleIndex];
+    const base = choice && !choice.locked ? choice.vehicle : CONST.PLAYER_VEHICLE;
+    const vehicle: Vehicle = {
+      ...base,
+      bullet: {
+        ...base.bullet,
+        ...(base.bullet.childBullet ? { childBullet: { ...base.bullet.childBullet } } : {}),
+      },
+    };
+    if (vehicle.attack !== undefined) {
+      vehicle.bullet.damage = Math.round((vehicle.bullet.damage * vehicle.attack) / 100);
+      if (vehicle.bullet.childBullet) {
+        vehicle.bullet.childBullet.damage = Math.round(
+          (vehicle.bullet.childBullet.damage * vehicle.attack) / 100,
+        );
+      }
+    }
+    const loadout = {} as Record<EquipmentSlot, EquipmentItem | null>;
+    for (const s of ['headgear', 'torso', 'legs', 'footwear', 'accessory'] as EquipmentSlot[]) {
+      const id = slot.equippedIds?.[s];
+      loadout[s] =
+        (id && this.equipmentService.equipmentItems.find((i) => i.id === id && i.slot === s)) ||
+        null;
+    }
+    this.enemyFactory.applyLoadoutToVehicle(vehicle, loadout, this.equipmentService.equipmentSets);
+    vehicle.voicePack = slot.voice;
+    return vehicle;
+  }
+
+  ensureEquipmentLoaded(): Promise<void> {
+    return this.equipmentService.loadEquipmentData();
+  }
+
+  /** Host: invent a computer player's seat, so every client builds the same one. */
+  buildAiSeat(index: number): Omit<NetSlot, 'spawnX' | 'voice'> {
+    const loadout = this.enemyFactory.buildEnemyLoadout(
+      this.difficulty,
+      this.equipmentService.equipmentItems,
+      this.equipmentService.equipmentSets,
+    );
+    const equippedIds: Record<string, string | null> = {};
+    for (const [slot, item] of Object.entries(loadout)) equippedIds[slot] = item?.id ?? null;
+    return {
+      uid: null,
+      name: `CPU ${index + 1}`,
+      vehicleIndex: Math.random() < 0.35 ? 1 : 0,
+      equippedIds,
+    };
+  }
+
+  /** Host: pick where each monkey drops in, at least 200px apart where the map allows. */
+  pickSpawns(count: number): number[] {
+    const spawns: number[] = [];
+    for (let i = 0; i < count; i++) {
+      let x = 0;
+      for (let attempt = 0; attempt < 100; attempt++) {
+        x = Math.round(Math.random() * (CONST.TERRAIN_WIDTH - 200) + 100);
+        if (spawns.every((other) => Math.abs(other - x) >= 200)) break;
+      }
+      spawns.push(x);
+    }
+    return spawns;
+  }
+
+  async initMultiplayerGame(opts: {
+    gameId: number;
+    seed: number;
+    slots: NetSlot[];
+    myUid: string;
+    hostUid: string;
+    present: string[];
+    transport: MpTransport;
+  }): Promise<void> {
+    this.leaveMultiplayer();
+    this.cleanupGame();
+    await this.terrainService.loadTerrainMetadata();
+    await this.equipmentService.loadEquipmentData();
+    const mySeat = opts.slots.findIndex((s) => s.uid === opts.myUid);
+    if (mySeat < 0) throw new Error('This player has no seat in the game');
+
+    // Same seed, same terrain, on every client.
+    withSeededRandom(opts.seed, () => this.terrainService.generateTerrain());
+    this.impactService.depthTerrain = this.terrainService.depthTerrain;
+    this.physicsService.initPhysics();
+    this.physicsService.windSpeed = 0;
+    this.physicsService.windAngle = 0;
+    this.physicsService.clearTrajectoryCache();
+
+    const spawnY =
+      CONST.CANVAS_HEIGHT -
+      CONST.TERRAIN_BASE_Y_OFFSET -
+      CONST.PLAYER_HOVER_HEIGHT -
+      CONST.SPAWN_HEIGHT_OFFSET;
+    this.player = this.createInitialPlayer();
+    this.enemies = [];
+    this.netEntities = [];
+    opts.slots.forEach((slot, seat) => {
+      const vehicle = this.buildSeatVehicle(slot);
+      let entity: Player | Enemy;
+      if (seat === mySeat) {
+        const p = this.player;
+        p.vehicle = vehicle;
+        p.maxPower = vehicle.power;
+        p.health = vehicle.health;
+        p.currentShieldHealth = vehicle.shieldHealth ?? 0;
+        p.movementFuel = vehicle.fuel;
+        entity = p;
+      } else {
+        const enemy: Enemy = {
+          body: null,
+          x: slot.spawnX,
+          y: spawnY,
+          angle: (vehicle.minAimAngle + vehicle.maxAimAngle) / 2,
+          health: vehicle.health,
+          color: '#FF6B6B',
+          active: true,
+          facing: 1,
+          terrainAngle: 0,
+          vehicle,
+          turnState: 'turn_start',
+          targetPower: 0,
+          power: 0,
+          delay: 0,
+          stuckCounter: 0,
+          assessCounter: 0,
+          movementFuel: vehicle.fuel,
+          currentShieldHealth: vehicle.shieldHealth ?? 0,
+          entityState: 'idle',
+        };
+        this.enemies.push(enemy);
+        entity = enemy;
+      }
+      entity.displayName = slot.name;
+      entity.facing = slot.spawnX < CONST.TERRAIN_WIDTH / 2 ? 1 : -1;
+      this.createEntity(entity, slot.spawnX, spawnY);
+      this.netEntities.push(entity);
+    });
+    void this.sfxService.loadVoiceAssets([...new Set(opts.slots.map((s) => s.voice))]);
+
+    for (const entity of this.netEntities) entity.delay = Math.round(100 - entity.vehicle.speed);
+    this.turnService._turnQueue = [...this.mpQueueEntries()];
+    this.turnService.currentTurnIndex = 0;
+    this.turnService.turnTime = 0;
+    this.turnService.startTurn();
+
+    this.net.logCraters = true;
+    this.net.seatOf = (entity) => this.netEntities.indexOf(entity as Player | Enemy);
+    this.projectileSeenAt.clear();
+    this.mp = {
+      gameId: opts.gameId,
+      slots: opts.slots,
+      myUid: opts.myUid,
+      mySeat,
+      hostUid: opts.hostUid,
+      present: new Set(opts.present),
+      transport: opts.transport,
+      turn: 0,
+      current: 0,
+      authority: null,
+      awaiting: false,
+      over: null,
+      startedAt: Date.now(),
+      seq: 0,
+      ticks: 0,
+      lastSent: '',
+      lastSentAt: 0,
+      lastSeq: 0,
+      lastHeardAt: Date.now(),
+      from: null,
+      to: null,
+      toAt: 0,
+      early: [],
+      prevStates: [],
+      takingOver: false,
+    };
+    this.currentState = GameState.SETUP;
+  }
+
+  /** One turn-queue entry per seat, built once per game. */
+  private mpQueueEntries(): TurnEntity[] {
+    if (!this.mpEntries) {
+      let enemyIndex = 0;
+      this.mpEntries = this.netEntities.map((entity) => {
+        const isMe = entity === this.player;
+        const baseDelay = 100 - entity.vehicle.speed;
+        return {
+          id: isMe ? 'player' : `enemy_${enemyIndex++}`,
+          type: isMe ? ('player' as const) : ('enemy' as const),
+          entity,
+          baseDelay,
+          delay: entity.delay,
+        };
+      });
+    }
+    return this.mpEntries;
+  }
+
+  mpSetPresent(uids: string[]): void {
+    if (this.mp) this.mp.present = new Set(uids);
+  }
+
+  /**
+   * Called once the monkeys have landed. The host publishes the first turn; everyone (the host
+   * included) starts playing when that document arrives.
+   */
+  mpSetupSettled(): void {
+    const mp = this.mp;
+    if (!mp || mp.turn > 0 || mp.awaiting) return;
+    if (currentHost(mp.hostUid, mp.present) !== mp.myUid) return;
+    const humans = mp.slots.filter((s) => s.uid).map((s) => s.uid!);
+    const everyoneHere = humans.every((uid) => mp.present.has(uid));
+    if (!everyoneHere && Date.now() - mp.startedAt < START_WAIT_MS) return;
+
+    // Shuffle the starting order a little, as single player does.
+    for (const entity of this.netEntities) {
+      const speed = entity.vehicle.speed;
+      entity.delay = Math.round(100 - speed + (Math.random() - 0.5) * 2 * 0.05 * speed);
+    }
+    this.mpSortQueue();
+    this.rollWind();
+    const first = this.turnService._turnQueue[0];
+    this.mpPublishTurn(1, first ? this.netEntities.indexOf(first.entity) : 0);
+  }
+
+  /** Drop the dead from the turn queue and order it by delay, keeping ties in their old order. */
+  private mpSortQueue(): void {
+    const queue = this.turnService._turnQueue;
+    const order = new Map(queue.map((te, i) => [te, i]));
+    this.turnService._turnQueue = queue
+      .filter((te) => te.entity.active && te.entity.health > 0)
+      .sort((a, b) => a.entity.delay - b.entity.delay || order.get(a)! - order.get(b)!);
+  }
+
+  private mpMarkDead(): void {
+    for (const entity of this.netEntities) {
+      if (entity.health <= 0 && entity.active) {
+        entity.active = false;
+        entity.entityState = 'dead';
+        this.sfxService.stopWalkLoop(entity);
+      }
+    }
+  }
+
+  /** Decide what this tick is. Returns true when this client should run the real simulation. */
+  private mpBeforeTick(): boolean {
+    const mp = this.mp!;
+    this.net.recording = false;
+    // Before the first turn everyone just watches their own monkeys drop in; after the last one
+    // only the win/lose timers run.
+    if (mp.over || mp.turn === 0) return true;
+    if (mp.authority === mp.myUid) {
+      this.net.recording = true;
+      return true;
+    }
+    this.mpSpectate();
+    return false;
+  }
+
+  private mpAfterSimulate(): void {
+    const mp = this.mp;
+    if (!mp || !this.net.recording) return;
+    this.net.recording = false;
+    this.mpMarkDead();
+    if (this.turnService._turnQueue.some((te) => !te.entity.active)) this.mpSortQueue();
+
+    mp.ticks++;
+    if (mp.ticks % FRAME_EVERY_TICKS !== 0) return;
+    const frame = this.mpBuildFrame();
+    const key = JSON.stringify([frame.s, frame.e, frame.p, frame.m, frame.z, frame.w, frame.ip]);
+    const now = Date.now();
+    if (!frame.ev && key === mp.lastSent && now - mp.lastSentAt < KEEPALIVE_MS) return;
+    mp.lastSent = key;
+    mp.lastSentAt = now;
+    frame.q = ++mp.seq;
+    mp.transport.publishFrame(frame);
+  }
+
+  private mpBuildFrame(): NetFrame {
+    const mp = this.mp!;
+    const e: NetEntity[] = this.netEntities.map((entity) => [
+      r1(entity.x),
+      r1(entity.y),
+      r1(entity.body?.velocity.x ?? 0),
+      r3(entity.terrainAngle),
+      entity.facing,
+      r1(entity.angle),
+      r1(entity.power || 0),
+      r1(entity.health),
+      r1(entity.currentShieldHealth ?? 0),
+      r1(entity.movementFuel ?? 0),
+      Math.max(0, ENTITY_STATES.indexOf(entity.entityState)),
+      entity.active ? 1 : 0,
+    ]);
+
+    const toNet = (p: Projectile, main: boolean): NetProjectile => {
+      let id = this.projectileIds.get(p);
+      if (id === undefined) {
+        id = this.nextProjectileId++;
+        this.projectileIds.set(p, id);
+      }
+      const pos = p.body ? p.body.position : p;
+      const out: NetProjectile = {
+        i: id,
+        x: r1(pos.x),
+        y: r1(pos.y),
+        o: this.netEntities.indexOf(p.owner),
+        b: p.bullet.name,
+      };
+      if (p.bullet.rotatesToVelocity && p.body?.velocity) {
+        out.a = r3(Math.atan2(p.body.velocity.y, p.body.velocity.x));
+      }
+      if (p.spinRate !== undefined) out.s = r3(p.spinRate);
+      if (main) out.main = 1;
+      return out;
+    };
+    const p: NetProjectile[] = [];
+    if (this.projectileService.projectile) p.push(toNet(this.projectileService.projectile, true));
+    for (const child of this.projectileService.childProjectiles) p.push(toNet(child, false));
+
+    const events: NetEvent[] = this.net.drain();
+    for (const text of this.damageService.damageTexts) {
+      if (this.sentTexts.has(text)) continue;
+      this.sentTexts.add(text);
+      events.push({ k: 'dmg', x: r1(text.x), y: r1(text.y), n: text.damage, heal: text.isHeal });
+    }
+    for (const entry of this.damageService.combatLog) {
+      if (this.sentLog.has(entry)) continue;
+      this.sentLog.add(entry);
+      events.push({ k: 'log', l: entry });
+    }
+
+    const frame: NetFrame = {
+      t: mp.turn,
+      q: 0,
+      s: this.currentState === GameState.AFTERMATH ? 1 : 0,
+      e,
+      p,
+      m: [...new Set(this.plantedMines)].map((mine) => [
+        r1(mine.x),
+        r1(mine.y),
+        mine.batchId,
+        this.netEntities.indexOf(mine.owner),
+        mine.bullet.name,
+      ]),
+      z: this.projectileService.poisonZones.map((zone) => [
+        r1(zone.x),
+        r1(zone.y),
+        zone.radius,
+        this.netEntities.indexOf(zone.owner),
+      ]),
+      w: [this.physicsService.windSpeed, r3(this.physicsService.windAngle)],
+      tt: Math.round(this.turnService.turnTime),
+    };
+    if (this.aftermathImpactPos) {
+      frame.ip = [r1(this.aftermathImpactPos.x), r1(this.aftermathImpactPos.y)];
+    }
+    if (events.length > 0) frame.ev = events;
+    return frame;
+  }
+
+  // ── Watching someone else's turn ─────────────────────────────────────────────────────────────
+
+  /** A frame arrived from the network. */
+  mpOnFrame(frame: NetFrame, from: string): void {
+    const mp = this.mp;
+    if (!mp || mp.over || from === mp.myUid) return;
+    if (frame.t === mp.turn + 1) {
+      // The next turn's frames can beat its turn document here; keep them until it lands.
+      if (mp.early.length < 90) mp.early.push({ frame, from });
+      return;
+    }
+    if (frame.t !== mp.turn || from !== mp.authority || frame.q <= mp.lastSeq) return;
+    mp.lastSeq = frame.q;
+    mp.lastHeardAt = Date.now();
+    mp.from = mp.to;
+    mp.to = frame;
+    mp.toAt = performance.now();
+    for (const event of frame.ev ?? []) this.mpApplyEvent(event);
+  }
+
+  private mpApplyEvent(event: NetEvent): void {
+    switch (event.k) {
+      case 'sfx':
+        this.sfxService.play({ category: event.c });
+        break;
+      case 'vo': {
+        const entity = this.netEntities[event.e];
+        if (entity?.vehicle.voicePack) {
+          this.sfxService.playVo(entity, entity.vehicle.voicePack, event.ev);
+        }
+        break;
+      }
+      case 'boom':
+        this.impactService.explosions.push({
+          x: event.x,
+          y: event.y,
+          radius: CONST.EXPLOSION_INITIAL_RADIUS,
+          maxRadius: CONST.EXPLOSION_MAX_RADIUS,
+          life: CONST.EXPLOSION_LIFETIME_FRAMES,
+          shape: event.shape,
+          spriteName: event.sprite,
+        });
+        break;
+      case 'crater':
+        carveCrater(
+          event.c.layer === 1 ? this.terrainService.depthTerrain : this.terrainService.terrain,
+          event.c,
+        );
+        this.net.craters.push(event.c);
+        this.physicsService.clearTrajectoryCache();
+        break;
+      case 'dmg':
+        this.damageService.damageTexts.push({
+          x: event.x,
+          y: event.y,
+          damage: event.n,
+          life: CONST.DAMAGE_TEXT_LIFETIME,
+          isHeal: event.heal,
+        });
+        break;
+      case 'log':
+        this.sentLog.add(event.l);
+        this.damageService.addToLog(event.l);
+        break;
+      case 'emote': {
+        const entity = this.netEntities[event.e];
+        if (entity) {
+          this.playEmote(entity, event.name as EmoteName, {
+            loop: event.loop,
+            loopDelayMs: event.delay,
+            zLayer: event.z,
+          });
+        }
+        break;
+      }
+      case 'pan':
+        this.panToPosition = { x: event.x, y: event.y };
+        break;
+    }
+  }
+
+  /** One tick of watching: glide toward the newest frame and keep local effects moving. */
+  private mpSpectate(): void {
+    const mp = this.mp!;
+    if (mp.to) {
+      const t = mp.from ? Math.min(1, (performance.now() - mp.toAt) / FRAME_MS) : 1;
+      this.mpShowFrame(mp.from, mp.to, t);
+    }
+    this.projectileService.updateExplosions();
+    this.damageService.updateDamageTexts();
+    for (const entity of this.netEntities) {
+      this.tickEmoteExpiry(entity);
+      if (entity.active) this.updateGrumbleEmote(entity);
+    }
+    this.mpWatchdog();
+  }
+
+  private mpShowFrame(from: NetFrame | null, to: NetFrame, t: number): void {
+    const mp = this.mp!;
+    const now = Date.now();
+    to.e.forEach((row, seat) => {
+      const entity = this.netEntities[seat];
+      if (!entity) return;
+      const shown = lerpEntity(from?.e[seat], row, t);
+      entity.x = shown[E.x];
+      entity.y = shown[E.y];
+      if (entity.body) {
+        this.Body.setPosition(entity.body, { x: entity.x, y: entity.y });
+        // Nothing steps physics while watching; the velocity is only there for the walk animation.
+        this.Body.setVelocity(entity.body, { x: row[E.vx], y: 0 });
+      }
+      entity.terrainAngle = shown[E.terrainAngle];
+      entity.facing = row[E.facing];
+      entity.angle = shown[E.aim];
+      entity.targetAngle = undefined;
+      entity.power = shown[E.power];
+      entity.health = row[E.health];
+      entity.currentShieldHealth = row[E.shield];
+      entity.movementFuel = row[E.fuel];
+      entity.active = row[E.active] === 1;
+
+      // Animations run on local clocks, so start them when the state changes rather than copying
+      // the state every frame (the renderer ends 'shooting' and 'hurting' by itself).
+      const state = ENTITY_STATES[row[E.state]] ?? 'idle';
+      const changed = mp.prevStates[seat] !== row[E.state];
+      mp.prevStates[seat] = row[E.state];
+      if (state === 'dead') {
+        entity.entityState = 'dead';
+      } else if (state === 'charging') {
+        entity.entityState = 'charging';
+        const maxPower = entity === this.player ? this.player.maxPower : entity.vehicle.power;
+        const ratio = Math.min(
+          1,
+          Math.max(0, (entity.power - CONST.MIN_POWER) / (maxPower - CONST.MIN_POWER)),
+        );
+        entity.chargeStartTime = now - ratio * CONST.MAX_CHARGE_TIME;
+      } else if (changed && state !== 'hurting') {
+        entity.entityState = state;
+        if (state === 'shooting') entity.shotReleaseStartMs = now;
+      }
+
+      if (state === 'moving' && Math.abs(row[E.vx]) > 0.1 && entity.active) {
+        this.sfxService.ensureWalkLoop(entity, { category: entity.vehicle?.sfxWalk ?? 'walk' });
+      } else {
+        this.sfxService.stopWalkLoop(entity);
+      }
+    });
+
+    const toProjectile = (p: NetProjectile): Projectile => {
+      let seenAt = this.projectileSeenAt.get(p.i);
+      if (seenAt === undefined) {
+        seenAt = now;
+        this.projectileSeenAt.set(p.i, seenAt);
+      }
+      return {
+        x: p.x,
+        y: p.y,
+        owner: this.netEntities[p.o] ?? this.player,
+        bullet: bulletByName(p.b),
+        rootBulletName: p.b,
+        spinRate: p.s,
+        spawnTimeMs: seenAt,
+        netAngle: p.a,
+      };
+    };
+    const projectiles = lerpProjectiles(from?.p ?? [], to.p, t);
+    const main = projectiles.find((p) => p.main);
+    this.projectileService.projectile = main ? toProjectile(main) : null;
+    this.projectileService.childProjectiles = projectiles.filter((p) => !p.main).map(toProjectile);
+    if (to.p.length === 0) this.projectileSeenAt.clear();
+
+    this.projectileService.plantedMines = to.m.map(([x, y, batchId, owner, name]) => ({
+      x,
+      y,
+      batchId,
+      health: 1,
+      owner: this.netEntities[owner] ?? this.player,
+      bullet: bulletByName(name),
+      rootBulletName: name,
+    }));
+
+    // Poison clouds keep their object while the list is the same length, so their animation
+    // doesn't restart every frame.
+    const zones = this.projectileService.poisonZones;
+    if (zones.length === to.z.length) {
+      to.z.forEach(([x, y], i) => {
+        zones[i].x = x;
+        zones[i].y = y;
+      });
+    } else {
+      this.projectileService.poisonZones = to.z.map(([x, y, radius, owner], i) => ({
+        x,
+        y,
+        vy: 0,
+        owner: this.netEntities[owner] ?? this.player,
+        radius,
+        damage: 0,
+        turnsUntilExpiry: 1,
+        rootBulletName: '',
+        grounded: true,
+        spawnMs: zones[i]?.spawnMs ?? now,
+      }));
+    }
+
+    if (
+      this.physicsService.windSpeed !== to.w[0] ||
+      Math.abs(this.physicsService.windAngle - to.w[1]) > 0.0005
+    ) {
+      this.physicsService.windSpeed = to.w[0];
+      this.physicsService.windAngle = to.w[1];
+      this.physicsService.clearTrajectoryCache();
+    }
+    this.turnService.turnTime = to.tt;
+    this.currentState = to.s === 1 ? GameState.AFTERMATH : GameState.PLAYING;
+    this.aftermathImpactPos = to.ip ? { x: to.ip[0], y: to.ip[1] } : null;
+  }
+
+  /** If whoever is running the turn goes quiet, someone has to pick it up. */
+  private mpWatchdog(): void {
+    const mp = this.mp!;
+    if (mp.takingOver || mp.awaiting || !mp.authority || !mp.present.has(mp.myUid)) return;
+    const others = [...mp.present].filter((uid) => uid !== mp.authority).sort();
+    const rank = others.indexOf(mp.myUid);
+    const limit =
+      (mp.present.has(mp.authority) ? SILENCE_LIMIT_MS : GONE_LIMIT_MS) +
+      rank * TAKEOVER_STAGGER_MS;
+    if (Date.now() - mp.lastHeardAt < limit) return;
+
+    // Restart the turn from what we last saw, with this client running it. If the monkey whose
+    // turn it was has died, the turn passes to the next one.
+    mp.takingOver = true;
+    this.mpMarkDead();
+    this.mpSortQueue();
+    const designated = this.netEntities[mp.current];
+    const next = this.turnService._turnQueue[0];
+    const seat = designated.active || !next ? mp.current : this.netEntities.indexOf(next.entity);
+    this.mpPublishTurn(mp.turn + 1, seat, mp.myUid);
+  }
+
+  // ── Turn documents ───────────────────────────────────────────────────────────────────────────
+
+  private mpEndTurn(actionCost: number): void {
+    const mp = this.mp!;
+    if (mp.awaiting || mp.over || mp.turn === 0 || mp.authority !== mp.myUid) return;
+    const designated = this.netEntities[mp.current];
+
+    // A shot still in the air when the turn runs out goes off where it is, as in single player.
+    if (this.projectile && this.projectile.owner === designated) {
+      this.projectileService.destroyTrajectoryProjectile(
+        this.terrainService.terrain,
+        this.player,
+        this.enemies,
+        this.physicsService,
+        this.terrainService.depthTerrain,
+      );
+    }
+    this.mpMarkDead();
+
+    this.turnService.startTurn();
+    if (designated.active) designated.delay += actionCost;
+    this.mpSortQueue();
+
+    if (Math.random() < CONST.WIND_CHANGE_CHANCE) {
+      this.rollWind();
+      this.sfxService.play({ category: 'wind_gust' });
+    }
+    this.turnService.turnTime = 0;
+    this.shooterThisTurn = null;
+    for (const entity of this.netEntities) this.sfxService.stopWalkLoop(entity);
+    this.isCharging = false;
+    this.chargeStartTime = 0;
+    if (mp.current === mp.mySeat) this.keys = {};
+    this.aftermathActionCost = CONST.ACTION_COST_WEAPON_1;
+    if (this.player.entityState === 'charging' || this.player.entityState === 'shooting') {
+      this.player.entityState = 'idle';
+    }
+
+    const next = this.turnService._turnQueue[0];
+    this.mpPublishTurn(mp.turn + 1, next ? this.netEntities.indexOf(next.entity) : mp.current);
+  }
+
+  /**
+   * Write the next turn. Nothing changes locally until the document comes back through
+   * mpOnTurnDoc — if somebody else got there first, theirs is the one everyone adopts.
+   */
+  private mpPublishTurn(turn: number, current: number, authority?: string): void {
+    const mp = this.mp!;
+    const host = currentHost(mp.hostUid, mp.present) ?? mp.myUid;
+    const alive = this.netEntities.map((e) => e.active && e.health > 0);
+    const winner = turn > 1 ? gameOutcome(alive, mp.slots) : null;
+    const doc = this.mpBuildTurnDoc(
+      turn,
+      current,
+      authority ?? authorityFor(mp.slots[current], mp.present, host) ?? mp.myUid,
+      winner,
+    );
+    mp.awaiting = true;
+    const attempt = () => {
+      mp.transport.writeTurn(doc).catch(() => {
+        // Offline or refused: try again while this is still the turn we are waiting for.
+        setTimeout(() => {
+          if (this.mp === mp && mp.awaiting && mp.turn < doc.turn) attempt();
+        }, 1000);
+      });
+    };
+    attempt();
+  }
+
+  private mpBuildTurnDoc(
+    turn: number,
+    current: number,
+    authority: string,
+    winner: number | null,
+  ): TurnDoc {
+    const mp = this.mp!;
+    const seat = (entity: Player | Enemy) => this.netEntities.indexOf(entity);
+    // While only watching, the mines and poison clouds on screen are drawings without their
+    // stats; the last turn document has the real ones.
+    const watching = mp.authority !== mp.myUid ? this.mpLastDoc : null;
+    const doc: TurnDoc = {
+      g: mp.gameId,
+      turn,
+      current,
+      authority,
+      writer: mp.myUid,
+      ents: this.netEntities.map((e) => ({
+        x: r1(e.x),
+        y: r1(e.y),
+        hp: r1(Math.max(0, e.health)),
+        sh: r1(e.currentShieldHealth ?? 0),
+        fuel: r1(e.movementFuel ?? 0),
+        f: e.facing,
+        aim: r1(e.angle),
+        on: e.active && e.health > 0,
+        d: e.delay,
+      })),
+      queue: this.turnService._turnQueue.map((te) => seat(te.entity)),
+      wind: [this.physicsService.windSpeed, this.physicsService.windAngle],
+      mines: watching
+        ? watching.mines
+        : this.projectileService.plantedMines.map((mine) => ({
+            x: r1(mine.x),
+            y: r1(mine.y),
+            batchId: mine.batchId,
+            health: mine.health,
+            o: seat(mine.owner),
+            bullet: mine.bullet,
+            root: mine.rootBulletName,
+            ign: (mine.ignoreUntilClear ?? []).map(seat).filter((s) => s >= 0),
+          })),
+      zones: watching
+        ? watching.zones
+        : this.projectileService.poisonZones.map((zone) => ({
+            x: r1(zone.x),
+            y: r1(zone.y),
+            o: seat(zone.owner),
+            radius: zone.radius,
+            damage: zone.damage,
+            turns: zone.turnsUntilExpiry,
+            root: zone.rootBulletName,
+            grounded: zone.grounded,
+          })),
+      nextBatchId: watching ? watching.nextBatchId : this.projectileService.nextBatchId,
+      craters: this.net.craters,
+      log: this.damageService.combatLog,
+    };
+    if (winner !== null) doc.over = { winner };
+    return doc;
+  }
+
+  /** The room's turn document changed. This is the only thing that moves the game forward. */
+  mpOnTurnDoc(doc: TurnDoc): void {
+    const mp = this.mp;
+    if (!mp || mp.over || doc.g !== mp.gameId || doc.turn <= mp.turn) return;
+    const wasWatching = mp.turn > 0 && mp.authority !== mp.myUid;
+    this.mpLastDoc = doc;
+    mp.turn = doc.turn;
+    mp.current = doc.current;
+    mp.authority = doc.authority;
+    mp.awaiting = false;
+    mp.takingOver = false;
+    mp.seq = 0;
+    mp.ticks = 0;
+    mp.lastSent = '';
+    mp.lastSeq = 0;
+    mp.lastHeardAt = Date.now();
+    mp.from = null;
+    mp.to = null;
+    mp.prevStates = [];
+
+    doc.ents.forEach((s, seat) => {
+      const entity = this.netEntities[seat];
+      if (!entity) return;
+      // The client that just ran the turn is already exactly here; only the others need moving.
+      const moved = Math.abs(entity.x - s.x) > 0.06 || Math.abs(entity.y - s.y) > 0.06;
+      entity.health = s.hp;
+      entity.currentShieldHealth = s.sh;
+      entity.movementFuel = s.fuel;
+      entity.facing = s.f;
+      entity.angle = s.aim;
+      entity.targetAngle = undefined;
+      entity.delay = s.d;
+      entity.active = s.on;
+      if (!s.on) entity.entityState = 'dead';
+      else if (entity.entityState !== 'hurting') entity.entityState = 'idle';
+      entity.chargeStartTime = 0;
+      if (moved || wasWatching) {
+        entity.x = s.x;
+        entity.y = s.y;
+        if (entity.body) {
+          this.Body.setPosition(entity.body, { x: s.x, y: s.y });
+          this.Body.setVelocity(entity.body, { x: 0, y: 0 });
+          this.collisionService.resetEntity(entity);
+        }
+      }
+      this.sfxService.stopWalkLoop(entity);
+    });
+
+    const entries = this.mpQueueEntries();
+    this.turnService._turnQueue = doc.queue
+      .map((seat) => entries[seat])
+      .filter((te): te is TurnEntity => !!te);
+    this.turnService.turnTime = 0;
+    this.turnService.startTurn();
+
+    this.physicsService.windSpeed = doc.wind[0];
+    this.physicsService.windAngle = doc.wind[1];
+
+    // Terrain: carving only ever removes, so if we are missing any craters, redo them all.
+    if (doc.craters.length !== this.net.craters.length) {
+      for (const crater of doc.craters) {
+        carveCrater(
+          crater.layer === 1 ? this.terrainService.depthTerrain : this.terrainService.terrain,
+          crater,
+        );
+      }
+      this.net.craters = [...doc.craters];
+    }
+    this.physicsService.clearTrajectoryCache();
+
+    this.projectileService.projectile = null;
+    this.projectileService.childProjectiles = [];
+    this.projectileSeenAt.clear();
+    this.pendingDetonationBatches = [];
+    this.projectileService.plantedMines = doc.mines.map((m) => ({
+      x: m.x,
+      y: m.y,
+      batchId: m.batchId,
+      health: m.health,
+      owner: this.netEntities[m.o] ?? this.player,
+      bullet: m.bullet,
+      rootBulletName: m.root,
+      ignoreUntilClear: (m.ign ?? []).map((s) => this.netEntities[s]).filter(Boolean),
+    }));
+    const oldZones = this.projectileService.poisonZones;
+    this.projectileService.poisonZones = doc.zones.map((z, i) => ({
+      x: z.x,
+      y: z.y,
+      vy: 0,
+      owner: this.netEntities[z.o] ?? this.player,
+      radius: z.radius,
+      damage: z.damage,
+      turnsUntilExpiry: z.turns,
+      rootBulletName: z.root,
+      grounded: z.grounded,
+      spawnMs: oldZones[i]?.spawnMs ?? Date.now(),
+    }));
+    this.projectileService.nextBatchId = doc.nextBatchId;
+
+    this.damageService.combatLog = [...doc.log];
+    for (const entry of this.damageService.combatLog) this.sentLog.add(entry);
+    for (const text of this.damageService.damageTexts) this.sentTexts.add(text);
+    this.damageService.flushBatch();
+
+    this.isCharging = false;
+    this.chargeStartTime = 0;
+    this.shooterThisTurn = null;
+    this.aftermathImpactPos = null;
+    this.aftermathCallouts = [];
+    this.aftermathActionCost = CONST.ACTION_COST_WEAPON_1;
+    this.currentState = GameState.PLAYING;
+
+    if (doc.over) {
+      mp.over = doc.over;
+      this.keys = {};
+      const won = doc.over.winner === mp.mySeat;
+      if (won) {
+        this.currentState = GameState.WIN_DELAY;
+        this.winTimer = 1.5;
+      } else {
+        this.currentState = GameState.GAME_OVER_DELAY;
+        this.gameOverTimer = 2.0;
+      }
+      if (this.player.vehicle.voicePack) {
+        this.sfxService.playVo(this.player, this.player.vehicle.voicePack, won ? 'win' : 'lose');
+      }
+      return;
+    }
+
+    const designated = this.netEntities[doc.current];
+    if (designated) designated.turnState = 'turn_start';
+    if (doc.current === mp.mySeat) this.keys = {};
+    this.panToEntity = this.turnService._turnQueue[0] ?? null;
+
+    // Frames for this turn that arrived before the document.
+    const early = mp.early;
+    mp.early = [];
+    for (const { frame, from } of early) this.mpOnFrame(frame, from);
   }
 
   destroy() {

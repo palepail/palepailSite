@@ -1,4 +1,5 @@
-import { Injectable } from '@angular/core';
+import { Injectable, inject } from '@angular/core';
+import { MonkeysNetEvents } from './monkeys-net-events.service';
 
 interface SfxBankEntry {
   file: string;
@@ -24,6 +25,7 @@ export interface SfxRequest {
   providedIn: 'root',
 })
 export class MonkeysSfxService {
+  private readonly net = inject(MonkeysNetEvents);
   private readonly AUDIO_BASE_PATH = 'resources/audio/projects/monkeys/';
   private bank: SfxBank | null = null;
   private audioCache = new Map<string, HTMLAudioElement>();
@@ -86,6 +88,7 @@ export class MonkeysSfxService {
   }
 
   play(req: SfxRequest): void {
+    if (req.category) this.net.push({ k: 'sfx', c: req.category });
     const entry = this.resolveEntry(req);
     if (!entry) return;
     const cached = this.audioCache.get(entry.file);
@@ -130,6 +133,7 @@ export class MonkeysSfxService {
   }
 
   playVo(entity: object, voicePack: string, event: string): void {
+    this.net.push({ k: 'vo', e: this.net.seatOf(entity), ev: event });
     const categoryKey = `${voicePack}_${event}`;
     if (!this.bank?.categories[categoryKey]) return;
     const entry = this.bank.categories[categoryKey];

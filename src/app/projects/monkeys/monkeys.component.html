@@ -42,6 +42,130 @@
       </div>
     </div>
 
+    @if (lobbyView() !== 'closed') {
+      <div class="mp-backdrop">
+        <div class="mp-panel" role="dialog" aria-label="Multiplayer">
+          @if (lobbyView() === 'entry') {
+            <h2>Multiplayer</h2>
+            <p class="mp-hint">
+              Play online with up to {{ maxSeats }} monkeys. Your name and loadout come from the
+              Loadout screen.
+            </p>
+            <button
+              type="button"
+              class="mp-btn mp-primary"
+              [disabled]="lobbyBusy() || !multiplayerAvailable"
+              (click)="createRoom()"
+            >
+              Create a room
+            </button>
+            <div class="mp-join">
+              <input
+                type="text"
+                maxlength="6"
+                placeholder="Room code"
+                aria-label="Room code"
+                autocapitalize="characters"
+                autocomplete="off"
+                spellcheck="false"
+                [value]="joinCode()"
+                (input)="joinCode.set($any($event.target).value)"
+                (keydown.enter)="joinRoom()"
+              />
+              <button
+                type="button"
+                class="mp-btn"
+                [disabled]="lobbyBusy() || !multiplayerAvailable"
+                (click)="joinRoom()"
+              >
+                Join
+              </button>
+            </div>
+            @if (lobbyError()) {
+              <p class="mp-error" role="alert">{{ lobbyError() }}</p>
+            }
+            <button type="button" class="mp-btn mp-quiet" (click)="closeLobby()">Back</button>
+          } @else {
+            <h2>
+              Room <span class="mp-code">{{ lobbyKey() }}</span>
+            </h2>
+            <p class="mp-hint">Share this code. Everyone joins from Multiplayer on the menu.</p>
+            <ul class="mp-players">
+              @for (p of lobbyPlayers(); track p.uid) {
+                <li>
+                  <span>{{ p.name }}{{ playerTag(p) }}</span>
+                  <span [class.mp-ready]="p.ready || p.uid === lobbyHost()">{{
+                    p.uid === lobbyHost() ? 'Host' : p.ready ? 'Ready' : 'Not ready'
+                  }}</span>
+                </li>
+              }
+              @for (n of aiSeats(); track n) {
+                <li>
+                  <span>CPU {{ n }}</span>
+                  <span class="mp-ready">Computer</span>
+                </li>
+              }
+            </ul>
+            @if (isLobbyHost()) {
+              <div class="mp-ai">
+                <span>Computer players</span>
+                <button
+                  type="button"
+                  class="mp-btn"
+                  aria-label="Fewer computer players"
+                  (click)="changeAiCount(-1)"
+                >
+                  −
+                </button>
+                <strong>{{ lobbyRoom()?.aiCount ?? 0 }}</strong>
+                <button
+                  type="button"
+                  class="mp-btn"
+                  aria-label="More computer players"
+                  (click)="changeAiCount(1)"
+                >
+                  +
+                </button>
+              </div>
+              <button
+                type="button"
+                class="mp-btn mp-primary"
+                [disabled]="!canStart() || lobbyBusy()"
+                (click)="hostStart()"
+              >
+                Start game
+              </button>
+              @if (!canStart()) {
+                <p class="mp-hint">{{ startHint() }}</p>
+              }
+            } @else {
+              <button type="button" class="mp-btn mp-primary" (click)="toggleReady()">
+                {{ lobbyReady() ? 'Not ready' : "I'm ready" }}
+              </button>
+              <p class="mp-hint">The host starts the game once everyone is ready.</p>
+            }
+            @if (lobbyError()) {
+              <p class="mp-error" role="alert">{{ lobbyError() }}</p>
+            }
+            <button type="button" class="mp-btn mp-quiet" (click)="closeLobby()">Leave room</button>
+          }
+        </div>
+      </div>
+    }
+
+    @if (leavePrompt()) {
+      <div class="mp-backdrop">
+        <div class="mp-panel" role="dialog" aria-label="Leave game">
+          <h2>Leave the game?</h2>
+          <p class="mp-hint">The computer takes over your monkey.</p>
+          <button type="button" class="mp-btn mp-primary" (click)="leavePrompt.set(false)">
+            Keep playing
+          </button>
+          <button type="button" class="mp-btn mp-quiet" (click)="leaveToMenu()">Leave</button>
+        </div>
+      </div>
+    }
+
     <div class="game-controls">
       <div class="control-group">
         <h3>Controls</h3>
@@ -53,7 +177,7 @@
         <h3>Game Info</h3>
         <p>Destroy terrain by shooting projectiles</p>
         <p>Physics-based trajectories with gravity</p>
-        <p>Turn-based gameplay (single player for now)</p>
+        <p>Turn-based: play the computer, or friends in an online room</p>
       </div>
 
       <div class="control-group">

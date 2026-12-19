@@ -1,5 +1,7 @@
 export const environment = {
   production: false,
+  // Realtime key for Monkeys multiplayer (publish + subscribe). Leave as is to switch it off.
+  ablyApiKey: 'YOUR_ABLY_KEY_HERE',
   firebase: {
     apiKey: "YOUR_API_KEY_HERE",
     authDomain: "YOUR_PROJECT.firebaseapp.com",

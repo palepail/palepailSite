@@ -92,6 +92,8 @@ export class MonkeysEffectsRenderer {
       ) {
         const vel = gameService.projectile.body.velocity;
         angle = Math.atan2(vel.y, vel.x);
+      } else if (gameService.projectile.netAngle !== undefined) {
+        angle = gameService.projectile.netAngle;
       }
       const rotSpeed = gameService.projectile.bullet.bulletRotationSpeed;
       if (rotSpeed) {

@@ -153,10 +153,11 @@ export class MonkeysUIRenderer {
   readonly MENU_BTN_FIRST_Y = 415;
   readonly MENU_BTN_GAP = 50;
   readonly MENU_START_BUTTON = mkBtn(CONST.CANVAS_WIDTH / 2, 415, 200, 50);
-  readonly MENU_LOADOUT_BUTTON = mkBtn(CONST.CANVAS_WIDTH / 2, 465, 200, 50);
-  readonly MENU_OPTIONS_BUTTON = mkBtn(CONST.CANVAS_WIDTH / 2, 515, 200, 50);
-  readonly MENU_TERRAIN_TOOL_BUTTON = mkBtn(CONST.CANVAS_WIDTH / 2, 565, 200, 50);
-  readonly MENU_TOOLS_BUTTON = mkBtn(CONST.CANVAS_WIDTH / 2, 615, 200, 50);
+  readonly MENU_MULTIPLAYER_BUTTON = mkBtn(CONST.CANVAS_WIDTH / 2, 465, 200, 50);
+  readonly MENU_LOADOUT_BUTTON = mkBtn(CONST.CANVAS_WIDTH / 2, 515, 200, 50);
+  readonly MENU_OPTIONS_BUTTON = mkBtn(CONST.CANVAS_WIDTH / 2, 565, 200, 50);
+  readonly MENU_TERRAIN_TOOL_BUTTON = mkBtn(CONST.CANVAS_WIDTH / 2, 615, 200, 50);
+  readonly MENU_TOOLS_BUTTON = mkBtn(CONST.CANVAS_WIDTH / 2, 665, 200, 50);
 
   constructor(
     private readonly rc: MonkeysRenderContext,
@@ -241,9 +242,16 @@ export class MonkeysUIRenderer {
     this.drawMenuMonkey();
 
     const devBtnCount = (terrainToolEnabled ? 1 : 0) + (devMode ? 1 : 0);
-    this.drawNineSlicePanel('panel_wood_3_nail', 460, 350, 280, 230 + devBtnCount * 50);
+    this.drawNineSlicePanel('panel_wood_3_nail', 460, 350, 280, 280 + devBtnCount * 50);
 
     this.drawButton('Start Game', this.MENU_START_BUTTON, '#4CAF50', '#45a049', 'panel_wood_1');
+    this.drawButton(
+      'Multiplayer',
+      this.MENU_MULTIPLAYER_BUTTON,
+      '#8E44AD',
+      '#732D91',
+      'panel_wood_1',
+    );
     this.drawButton('Loadout', this.MENU_LOADOUT_BUTTON, '#E67C22', '#D35400', 'panel_wood_1');
     this.drawButton('Options', this.MENU_OPTIONS_BUTTON, '#2196F3', '#1976D2', 'panel_wood_1');
     if (terrainToolEnabled) {
@@ -703,7 +711,9 @@ export class MonkeysUIRenderer {
       const rawName =
         turnEntity.type === 'player'
           ? gameService.playerName
-          : `Enemy ${Number(turnEntity.id.split('_')[1]) + 1}`;
+          : gameService.isMultiplayer
+            ? (turnEntity.entity.displayName ?? 'Enemy')
+            : `Enemy ${Number(turnEntity.id.split('_')[1]) + 1}`;
       const timeStr = isCurrent ? '0' : String(Math.round(turnEntity.entity.delay));
 
       this.drawSpriteChars(

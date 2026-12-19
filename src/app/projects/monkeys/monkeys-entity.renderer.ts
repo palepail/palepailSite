@@ -178,7 +178,7 @@ export class MonkeysEntityRenderer {
       centerY,
       CONST.TANK_BODY_RADIUS,
       false,
-      `Enemy ${enemyIndex + 1}`,
+      gameService.isMultiplayer ? (enemy.displayName ?? 'Enemy') : `Enemy ${enemyIndex + 1}`,
     );
 
     if (showPrediction && enemy.entityState === 'charging') {

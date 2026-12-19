@@ -301,6 +301,7 @@ export interface Projectile {
   spinRate?: number; // radians per second of constant spin for rendering
   lowSpeedSamples?: number[]; // rolling speed samples for explode_on_low_speed — avoids hang-time false trigger
   batchId?: number; // twin-fire batch id; all projectiles from one firing share a batchId
+  netAngle?: number; // multiplayer: flight direction sent by the client simulating the shot
 }
 
 export type BulletModifierType =

@@ -45,6 +45,7 @@ jobs:
           cat > src/environments/environment.ts << EOF
           export const environment = {
             production: true,
+            ablyApiKey: "${ABLY_API_KEY}",
             firebase: {
               apiKey: "${FIREBASE_API_KEY}",
               authDomain: "${FIREBASE_AUTH_DOMAIN}",
@@ -58,6 +59,7 @@ jobs:
           EOF
           echo "Firebase environment configured"
         env:
+          ABLY_API_KEY: ${{ secrets.ABLY_API_KEY }}
           FIREBASE_API_KEY: ${{ secrets.FIREBASE_API_KEY }}
           FIREBASE_AUTH_DOMAIN: ${{ secrets.FIREBASE_AUTH_DOMAIN }}
           FIREBASE_PROJECT_ID: ${{ secrets.FIREBASE_PROJECT_ID }}

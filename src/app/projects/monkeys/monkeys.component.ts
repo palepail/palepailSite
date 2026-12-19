@@ -8,6 +8,8 @@ import {
   ViewChild,
   HostListener,
   ChangeDetectionStrategy,
+  computed,
+  signal,
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { CommonModule } from '@angular/common';
@@ -32,6 +34,14 @@ import { MonkeysEffectsRenderer } from './monkeys-effects.renderer';
 import { MonkeysEntityRenderer } from './monkeys-entity.renderer';
 import { MonkeysUIRenderer, isPointInsideButton } from './monkeys-ui.renderer';
 import { MonkeysDevToolsRenderer } from './monkeys-dev-tools.renderer';
+import {
+  MAX_SEATS,
+  MultiplayerService,
+  PlayerProfile,
+  RoomDoc,
+  normalizeRoomKey,
+} from './multiplayer.service';
+import { NetSlot, currentHost } from './monkeys-net';
 
 @Component({
   selector: 'app-tmonkeys',
@@ -108,6 +118,7 @@ export class MonkeysComponent implements OnInit, OnDestroy, AfterViewInit {
     private audioService: MonkeysAudioService,
     private sfxService: MonkeysSfxService,
     private shieldAnimService: ShieldAnimationService,
+    private mpService: MultiplayerService,
   ) {}
 
   // ── Renderer instances (initialized after canvas is ready) ────────────────
@@ -224,6 +235,7 @@ export class MonkeysComponent implements OnInit, OnDestroy, AfterViewInit {
     window.removeEventListener('blur', this.onWindowBlur);
     window.removeEventListener('focus', this.onWindowFocus);
     document.removeEventListener('visibilitychange', this.onVisibilityChange);
+    this.leaveRoom();
     this.gameService.destroy();
     this.audioService.destroy();
   }
@@ -261,6 +273,367 @@ export class MonkeysComponent implements OnInit, OnDestroy, AfterViewInit {
     this.bg.generateBgTreeInstances();
     this.ui.resetGameOverAnim();
     this.shieldAnimService.reset();
+  }
+
+  // ── Multiplayer lobby ──────────────────────────────────────────────────────────────────────────
+
+  /** Which lobby screen is showing: none, the create/join screen, or the room itself. */
+  readonly lobbyView = signal<'closed' | 'entry' | 'room'>('closed');
+  readonly lobbyKey = signal('');
+  readonly lobbyPlayers = signal<Array<{ uid: string; name: string; ready: boolean; me: boolean }>>(
+    [],
+  );
+  readonly lobbyRoom = signal<RoomDoc | null>(null);
+  readonly lobbyError = signal('');
+  readonly lobbyBusy = signal(false);
+  readonly lobbyReady = signal(false);
+  readonly joinCode = signal('');
+  /** The in-game "leave?" prompt. */
+  readonly leavePrompt = signal(false);
+  readonly maxSeats = MAX_SEATS;
+
+  private present: string[] = [];
+  private startedGameId = -1;
+  private mpStartSeen = false;
+
+  get multiplayerAvailable(): boolean {
+    return this.mpService.available;
+  }
+
+  /** The host is the room's creator while they are in the lobby, otherwise the lowest uid there. */
+  readonly lobbyHost = computed(() => {
+    const room = this.lobbyRoom();
+    if (!room) return null;
+    return currentHost(
+      room.hostUid,
+      this.lobbyPlayers().map((p) => p.uid),
+    );
+  });
+  readonly isLobbyHost = computed(() => this.lobbyHost() === this.mpService.uid);
+  readonly lobbySeats = computed(
+    () => this.lobbyPlayers().length + (this.lobbyRoom()?.aiCount ?? 0),
+  );
+  readonly canStart = computed(
+    () =>
+      this.isLobbyHost() &&
+      this.lobbySeats() >= 2 &&
+      this.lobbySeats() <= MAX_SEATS &&
+      this.lobbyPlayers().every((p) => p.ready || p.me),
+  );
+
+  /** Seat numbers for the computer players the host has added, for the lobby list. */
+  readonly aiSeats = computed(() =>
+    Array.from({ length: this.lobbyRoom()?.aiCount ?? 0 }, (_, i) => i + 1),
+  );
+  readonly startHint = computed(() =>
+    this.lobbySeats() < 2
+      ? 'Needs at least two monkeys: wait for a friend or add a computer player.'
+      : 'Waiting for everyone to be ready.',
+  );
+
+  playerTag(p: { uid: string; me: boolean }): string {
+    return p.me ? ' (you)' : '';
+  }
+
+  private myProfile(): PlayerProfile {
+    const equippedIds: Record<string, string | null> = {};
+    for (const [slot, item] of Object.entries(this.gameService.equipped)) {
+      equippedIds[slot] = item?.id ?? null;
+    }
+    return {
+      name: (this.gameService.playerName || 'Player').slice(0, 12),
+      vehicleIndex: this.gameService.selectedVehicleIndex,
+      equippedIds,
+    };
+  }
+
+  openLobby(): void {
+    this.lobbyError.set(
+      this.mpService.available ? '' : "Multiplayer isn't set up on this site yet.",
+    );
+    this.lobbyView.set('entry');
+  }
+
+  closeLobby(): void {
+    this.leaveRoom();
+    this.lobbyView.set('closed');
+  }
+
+  private describeError(e: unknown): string {
+    const code = (e as { code?: string })?.code ?? '';
+    if (code === 'permission-denied') {
+      return 'The room server refused the request. The Firestore rules for Monkeys rooms may not be deployed yet.';
+    }
+    if (code === 'unavailable') return "Can't reach the room server. Check your connection.";
+    return 'Something went wrong. Please try again.';
+  }
+
+  async createRoom(): Promise<void> {
+    if (this.lobbyBusy() || !this.mpService.available) return;
+    this.lobbyBusy.set(true);
+    this.lobbyError.set('');
+    try {
+      const key = await this.mpService.createRoom(this.myProfile());
+      this.enterRoom(key);
+    } catch (e) {
+      this.lobbyError.set(this.describeError(e));
+    } finally {
+      this.lobbyBusy.set(false);
+    }
+  }
+
+  async joinRoom(): Promise<void> {
+    if (this.lobbyBusy() || !this.mpService.available) return;
+    const key = normalizeRoomKey(this.joinCode());
+    if (key.length !== 6) {
+      this.lobbyError.set('Room codes are 6 characters.');
+      return;
+    }
+    this.lobbyBusy.set(true);
+    this.lobbyError.set('');
+    try {
+      const result = await this.mpService.joinRoom(key, this.myProfile());
+      if (result === 'ok') this.enterRoom(key);
+      else {
+        this.lobbyError.set(
+          result === 'missing'
+            ? `No room with the code ${key}.`
+            : result === 'full'
+              ? 'That room is full.'
+              : 'That room has a game in progress.',
+        );
+      }
+    } catch (e) {
+      this.lobbyError.set(this.describeError(e));
+    } finally {
+      this.lobbyBusy.set(false);
+    }
+  }
+
+  private enterRoom(key: string): void {
+    this.lobbyKey.set(key);
+    this.lobbyReady.set(false);
+    this.lobbyRoom.set(null);
+    this.lobbyPlayers.set([]);
+    this.startedGameId = -1;
+    this.lobbyView.set('room');
+    this.mpService.watchPlayers((players) => {
+      this.lobbyPlayers.set(
+        Object.entries(players)
+          .sort(([a], [b]) => a.localeCompare(b))
+          .map(([uid, p]) => ({
+            uid,
+            name: p.name,
+            ready: p.ready,
+            me: uid === this.mpService.uid,
+          })),
+      );
+    });
+    this.mpService.watchRoom(
+      (room) => {
+        if (!room) {
+          this.leaveRoom();
+          this.lobbyError.set('The room was closed.');
+          this.lobbyView.set('entry');
+          return;
+        }
+        const first = this.lobbyRoom() === null;
+        this.lobbyRoom.set(room);
+        // Joining remembers the game already played here, so only a new start launches one.
+        if (first && room.state !== 'in_game') this.startedGameId = room.gameId;
+        if (room.state === 'in_game' && room.gameId !== this.startedGameId) {
+          this.startedGameId = room.gameId;
+          void this.startMultiplayerGame(room);
+        }
+      },
+      (e) => this.lobbyError.set(this.describeError(e)),
+    );
+  }
+
+  private leaveRoom(): void {
+    this.mpService.leave();
+    this.gameService.leaveMultiplayer();
+    this.lobbyKey.set('');
+    this.lobbyRoom.set(null);
+    this.lobbyPlayers.set([]);
+    this.lobbyReady.set(false);
+    this.leavePrompt.set(false);
+    this.present = [];
+  }
+
+  leaveToMenu(): void {
+    this.leaveRoom();
+    this.lobbyView.set('closed');
+    this.frozenTime = null;
+    this.gameService.currentState = GameState.MENU;
+  }
+
+  toggleReady(): void {
+    const ready = !this.lobbyReady();
+    this.lobbyReady.set(ready);
+    this.mpService
+      .setReady(ready, this.myProfile())
+      .catch((e) => this.lobbyError.set(this.describeError(e)));
+  }
+
+  changeAiCount(delta: number): void {
+    const room = this.lobbyRoom();
+    if (!room || !this.isLobbyHost()) return;
+    const max = MAX_SEATS - this.lobbyPlayers().length;
+    const next = Math.max(0, Math.min(max, room.aiCount + delta));
+    if (next === room.aiCount) return;
+    this.mpService.setAiCount(next).catch((e) => this.lobbyError.set(this.describeError(e)));
+  }
+
+  /** Host: fix the seats, pick the map, and tell everyone to start. */
+  async hostStart(): Promise<void> {
+    const room = this.lobbyRoom();
+    if (!room || !this.canStart() || this.lobbyBusy()) return;
+    this.lobbyBusy.set(true);
+    this.lobbyError.set('');
+    try {
+      // The host's own loadout may have changed since joining; send the current one.
+      await this.mpService.setReady(true, this.myProfile());
+      const players = await this.mpService.readPlayers();
+      const humans = Object.entries(players)
+        .sort(([a], [b]) => a.localeCompare(b))
+        .slice(0, MAX_SEATS);
+      const aiCount = Math.max(0, Math.min(MAX_SEATS - humans.length, room.aiCount));
+      await this.gameService.ensureEquipmentLoaded();
+      const seats = [
+        ...humans.map(([uid, p]) => ({
+          uid,
+          name: p.name,
+          vehicleIndex: p.vehicleIndex,
+          equippedIds: p.equippedIds ?? {},
+        })),
+        ...Array.from({ length: aiCount }, (_, i) => this.gameService.buildAiSeat(i)),
+      ];
+      const spawns = this.gameService.pickSpawns(seats.length);
+      const voices = [...CONST.VOICE_PACK_NAMES];
+      for (let i = voices.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [voices[i], voices[j]] = [voices[j], voices[i]];
+      }
+      const slots: NetSlot[] = seats.map((s, i) => ({
+        ...s,
+        spawnX: spawns[i],
+        voice: voices[i % voices.length],
+      }));
+      const seed = Math.floor(Math.random() * 0xffffffff);
+      await this.mpService.startGame(seed, slots, room.gameId + 1);
+    } catch (e) {
+      this.lobbyError.set(this.describeError(e));
+    } finally {
+      this.lobbyBusy.set(false);
+    }
+  }
+
+  private async startMultiplayerGame(room: RoomDoc): Promise<void> {
+    this.lobbyView.set('closed');
+    this.leavePrompt.set(false);
+    this.gameService.setMatterJS(Matter);
+    this.canvas.nativeElement.focus();
+    this.loadingContext = 'game';
+    this.gameService.currentState = GameState.LOADING;
+    this.isLoading = true;
+    this.audioService.startGameAudioOnGesture();
+    try {
+      await this.mpService.connectRealtime(
+        (frame, from) => this.gameService.mpOnFrame(frame, from),
+        (uids) => {
+          this.present = uids;
+          this.gameService.mpSetPresent(uids);
+        },
+      );
+      await Promise.all([
+        this.gameService.initMultiplayerGame({
+          gameId: room.gameId,
+          seed: room.seed,
+          slots: room.slots,
+          myUid: this.mpService.uid,
+          hostUid: room.hostUid,
+          present: this.present,
+          transport: {
+            publishFrame: (frame) => this.mpService.publishFrame(frame),
+            writeTurn: (turn) => this.mpService.writeTurn(turn),
+          },
+        }),
+        this.spriteService.loadTerrainSpritesheet(),
+        this.spriteService.loadInnerTerrainSpritesheet().catch(() => {}),
+      ]);
+    } catch (error) {
+      console.error('Failed to start multiplayer game:', error);
+      this.isLoading = false;
+      this.loadingContext = 'menu';
+      this.gameService.leaveMultiplayer();
+      this.gameService.currentState = GameState.MENU;
+      this.lobbyError.set('The game could not start.');
+      this.lobbyView.set('room');
+      return;
+    }
+    this.gameService.mpSetPresent(this.present);
+    this.mpService.watchTurn((turn) => this.gameService.mpOnTurnDoc(turn));
+    this.isLoading = false;
+    this.mpStartSeen = false;
+    this.frozenTime = null;
+    this.cameraController.reset();
+    this.cameraController.unlock();
+    this.ui.selectedBulletIndex = 0;
+    this.gameService.selectedWeaponSlotIndex = 0;
+    this.cameraController.setFollowTarget(this.gameService.player);
+    this.cameraController.enableFollow();
+    this.setupStartTime = Date.now();
+    this.previousTurnId = '';
+    this.bg.generateBgTreeInstances();
+    this.ui.resetGameOverAnim();
+    this.shieldAnimService.reset();
+  }
+
+  /** After a multiplayer game: back to the room, ready for another. */
+  backToRoom(): void {
+    this.gameService.leaveMultiplayer();
+    this.gameService.currentState = GameState.MENU;
+    this.lobbyReady.set(false);
+    this.lobbyView.set('room');
+    this.mpService.setReady(false, this.myProfile()).catch(() => {});
+    if (this.isLobbyHost()) this.mpService.reopenLobby().catch(() => {});
+  }
+
+  /** The line of text under the turn banner in a multiplayer game. */
+  private mpBannerText(): string {
+    const status = this.gameService.mpStatus;
+    if (!status) return '';
+    if (status.over) {
+      return status.won
+        ? 'You win!'
+        : status.winnerName
+          ? `${status.winnerName} wins`
+          : 'Nobody wins';
+    }
+    if (!status.started) return 'Waiting for everyone to land...';
+    if (status.out) return `You're out. Watching ${status.currentName}.`;
+    return status.myTurn ? 'Your turn' : `${status.currentName}'s turn`;
+  }
+
+  private drawMpBanner(): void {
+    const text = this.mpBannerText();
+    if (!text) return;
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.font = 'bold 18px "Segoe UI", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const width = ctx.measureText(text).width + 28;
+    const x = CONST.CANVAS_WIDTH / 2;
+    const y = CONST.CANVAS_HEIGHT - 24;
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
+    ctx.beginPath();
+    ctx.roundRect(x - width / 2, y - 15, width, 30, 15);
+    ctx.fill();
+    ctx.fillStyle = '#fff';
+    ctx.fillText(text, x, y);
+    ctx.restore();
   }
 
   private initCanvas() {
@@ -350,6 +723,14 @@ export class MonkeysComponent implements OnInit, OnDestroy, AfterViewInit {
     if (
       this.gameService.currentState === GameState.SETUP &&
       Date.now() - this.setupStartTime >= 1000 &&
+      this.gameService.areAllEntitiesSettled() &&
+      this.gameService.isMultiplayer
+    ) {
+      // Multiplayer starts when the host's first turn arrives, not on this client's own clock.
+      this.gameService.mpSetupSettled();
+    } else if (
+      this.gameService.currentState === GameState.SETUP &&
+      Date.now() - this.setupStartTime >= 1000 &&
       this.gameService.areAllEntitiesSettled()
     ) {
       this.gameService.currentState = GameState.PLAYING;
@@ -359,6 +740,11 @@ export class MonkeysComponent implements OnInit, OnDestroy, AfterViewInit {
       this.gameService.startTurn();
       // Force camera pan to the first active turn holder when play begins.
       this.gameService.panToEntity = this.gameService.getCurrentTurnEntity();
+    }
+
+    if (this.gameService.mpStatus?.started && !this.mpStartSeen) {
+      this.mpStartSeen = true;
+      this.cameraController.disableFollow();
     }
 
     const currentTurn = this.gameService.getCurrentTurnEntity();
@@ -449,7 +835,13 @@ export class MonkeysComponent implements OnInit, OnDestroy, AfterViewInit {
     // Update turn message (not during setup phase)
     if (currentTurn && currentTurn.id !== this.previousTurnId) {
       if (this.gameService.currentState !== GameState.SETUP) {
-        this.turnMessage = currentTurn.type === 'player' ? "Player's Turn" : "Enemy's Turn";
+        this.turnMessage = this.gameService.isMultiplayer
+          ? currentTurn.type === 'player'
+            ? 'Your Turn'
+            : `${currentTurn.entity.displayName ?? 'Enemy'}'s Turn`
+          : currentTurn.type === 'player'
+            ? "Player's Turn"
+            : "Enemy's Turn";
         this.messageTimer = 1500;
         this.previousTurnId = currentTurn.id;
         this.previousTurnState = (currentTurn.entity as any).turnState as string;
@@ -517,6 +909,7 @@ export class MonkeysComponent implements OnInit, OnDestroy, AfterViewInit {
     this.ui.drawUI(this.turnMessage, this.messageTimer);
     this.ui.drawTurnQueue();
     this.ui.drawCombatLog();
+    this.drawMpBanner();
   }
 
   /** Captures the current canvas transform and adds a draw command to the render queue. */
@@ -574,6 +967,8 @@ export class MonkeysComponent implements OnInit, OnDestroy, AfterViewInit {
   }
 
   onKeyDown(event: KeyboardEvent) {
+    // While the lobby is open the keyboard belongs to its text box.
+    if (this.lobbyView() !== 'closed') return;
     // Prevent default browser behavior for game controls
     if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' '].includes(event.key)) {
       event.preventDefault();
@@ -587,6 +982,12 @@ export class MonkeysComponent implements OnInit, OnDestroy, AfterViewInit {
     if (event.key === 'p' || event.key === 'P') {
       this.showPrediction = !this.showPrediction;
       event.preventDefault();
+    }
+    if (event.key === 'Escape' && this.gameService.isMultiplayer) {
+      // A multiplayer game can't be paused; Escape offers to leave instead.
+      this.leavePrompt.update((open) => !open);
+      event.preventDefault();
+      return;
     }
     if (event.key === 'Escape') {
       if (this.gameService.currentState === GameState.TERRAIN_TOOL) {
@@ -614,7 +1015,8 @@ export class MonkeysComponent implements OnInit, OnDestroy, AfterViewInit {
         this.gameService.currentState === GameState.GAME_OVER ||
         this.gameService.currentState === GameState.WIN
       ) {
-        this.gameService.currentState = GameState.MENU;
+        if (this.gameService.isMultiplayer) this.backToRoom();
+        else this.gameService.currentState = GameState.MENU;
       }
       event.preventDefault();
     }
@@ -639,6 +1041,7 @@ export class MonkeysComponent implements OnInit, OnDestroy, AfterViewInit {
   }
 
   onKeyUp(event: KeyboardEvent) {
+    if (this.lobbyView() !== 'closed') return;
     if (
       this.gameService.currentState === GameState.GAME_OVER_DELAY ||
       this.gameService.currentState === GameState.WIN_DELAY
@@ -829,6 +1232,11 @@ export class MonkeysComponent implements OnInit, OnDestroy, AfterViewInit {
     // Check Start Game button
     if (isPointInsideButton(x, y, this.ui.MENU_START_BUTTON)) {
       void this.startGame();
+      return;
+    }
+
+    if (isPointInsideButton(x, y, this.ui.MENU_MULTIPLAYER_BUTTON)) {
+      this.openLobby();
       return;
     }
 

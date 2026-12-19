@@ -1,12 +1,24 @@
-import { Injectable } from '@angular/core';
+import { Injectable, inject } from '@angular/core';
+import { MonkeysNetEvents } from './monkeys-net-events.service';
+import { carveCrater } from './monkeys-net';
 import { Explosion } from './monkeys.types';
 import * as CONST from './monkeys.constants';
 
 @Injectable({ providedIn: 'root' })
 export class ImpactService {
+  private readonly net = inject(MonkeysNetEvents);
   explosions: Explosion[] = [];
+  /** The background terrain layer, so craters can be told apart when they are sent to others. */
+  depthTerrain: number[][] | null = null;
 
   pushExplosion(x: number, y: number, bullet: any): void {
+    this.net.push({
+      k: 'boom',
+      x,
+      y,
+      shape: bullet.explosionShape,
+      sprite: bullet.explosionSprite,
+    });
     this.explosions.push({
       x,
       y,
@@ -25,7 +37,6 @@ export class ImpactService {
     bullet: any,
     radiusScale = 1,
   ): void {
-    const terrainY = CONST.CANVAS_HEIGHT - CONST.TERRAIN_BASE_Y_OFFSET;
     let craterRadiusX = bullet.craterRadius * radiusScale;
     let craterRadiusY = bullet.craterRadius * radiusScale;
     if (bullet.explosionShape === 'horizontal_oval') {
@@ -34,22 +45,9 @@ export class ImpactService {
       craterRadiusY = bullet.craterRadius * 1.5 * radiusScale;
     }
 
-    for (let x = centerX - craterRadiusX; x < centerX + craterRadiusX; x++) {
-      for (let y = centerY - craterRadiusY; y < centerY + craterRadiusY; y++) {
-        const dx = x - centerX;
-        const dy = y - centerY;
-        const normalizedDist = Math.sqrt((dx / craterRadiusX) ** 2 + (dy / craterRadiusY) ** 2);
-        if (normalizedDist <= 1) {
-          const ix = Math.floor(x);
-          const iy = Math.floor(y - terrainY);
-          if (ix >= 0 && ix < CONST.TERRAIN_WIDTH && iy >= 0 && iy < CONST.TERRAIN_STRIP_HEIGHT) {
-            if (terrain[ix] && terrain[ix][iy] !== 0) {
-              terrain[ix][iy] = 0;
-            }
-          }
-        }
-      }
-    }
+    const crater = { x: centerX, y: centerY, rx: craterRadiusX, ry: craterRadiusY };
+    carveCrater(terrain, crater);
+    this.net.crater({ layer: terrain === this.depthTerrain ? 1 : 0, ...crater });
   }
 
   updateExplosions(): void {

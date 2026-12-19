@@ -106,5 +106,66 @@ service cloud.firestore {
                     request.resource.data.rand <= 1 &&
                     request.resource.data.date is timestamp;
     }
+
+    // Monkeys multiplayer rooms. The site has no sign-in, so anyone who knows a room's code can
+    // read and write it: these rules only keep the documents well-formed and bounded. A room is
+    // a lobby (the room document and one document per player) plus one turn document holding
+    // the game state at the latest turn boundary.
+    match /MonkeysRooms/{room} {
+      allow read: if true;
+      allow create, update: if room.matches('^[A-Z2-9]{6}$') &&
+                    request.resource.data.keys().hasOnly([
+                      'hostUid', 'state', 'aiCount', 'seed', 'slots', 'gameId',
+                      'createdAtMs', 'expiresAt']) &&
+                    request.resource.data.hostUid is string &&
+                    request.resource.data.hostUid.size() <= 64 &&
+                    request.resource.data.state in ['lobby', 'in_game', 'finished'] &&
+                    request.resource.data.aiCount is int &&
+                    request.resource.data.aiCount >= 0 &&
+                    request.resource.data.aiCount <= 3 &&
+                    request.resource.data.seed is number &&
+                    request.resource.data.slots is list &&
+                    request.resource.data.slots.size() <= 4 &&
+                    request.resource.data.gameId is int &&
+                    request.resource.data.gameId >= 0 &&
+                    request.resource.data.expiresAt is timestamp;
+
+      match /players/{uid} {
+        allow read: if true;
+        allow create, update: if uid.size() <= 64 &&
+                      request.resource.data.keys().hasOnly([
+                        'name', 'ready', 'vehicleIndex', 'equippedIds', 'lastSeen']) &&
+                      request.resource.data.name is string &&
+                      request.resource.data.name.size() <= 16 &&
+                      request.resource.data.ready is bool &&
+                      request.resource.data.vehicleIndex is int &&
+                      request.resource.data.equippedIds is map &&
+                      request.resource.data.equippedIds.size() <= 8;
+        allow delete: if true;
+      }
+
+      // The game only ever moves forward: a turn can be replaced only by a later one. Deleting
+      // is allowed so the host can clear the last game before starting another.
+      match /game/{name} {
+        allow read: if true;
+        allow create, update: if name == 'turn' &&
+                      request.resource.data.turn is int &&
+                      request.resource.data.turn >= 1 &&
+                      (resource == null || request.resource.data.turn > resource.data.turn) &&
+                      request.resource.data.ents is list &&
+                      request.resource.data.ents.size() <= 4 &&
+                      request.resource.data.queue is list &&
+                      request.resource.data.queue.size() <= 4 &&
+                      request.resource.data.mines is list &&
+                      request.resource.data.mines.size() <= 64 &&
+                      request.resource.data.zones is list &&
+                      request.resource.data.zones.size() <= 64 &&
+                      request.resource.data.craters is list &&
+                      request.resource.data.craters.size() <= 4000 &&
+                      request.resource.data.log is list &&
+                      request.resource.data.log.size() <= 12;
+        allow delete: if name == 'turn';
+      }
+    }
   }
 }
