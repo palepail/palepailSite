@@ -309,9 +309,28 @@ h2 {
   gap: 8px;
 }
 
-.cc-board {
+/* Holds the 3D canvas or the flat grid, with the choice dialogs laid over either. */
+.cc-boardwrap {
   position: relative;
   width: var(--board);
+}
+
+.cc-stage {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1 / 0.9;
+  border: 3px solid var(--cc-ink);
+  border-radius: 10px;
+  box-sizing: border-box;
+  box-shadow: 6px 6px 0 var(--cc-ink);
+  background: radial-gradient(circle at 50% 35%, #6a4f7c, #2a1f36 75%);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.cc-board {
+  position: relative;
+  width: 100%;
   aspect-ratio: 1;
   display: grid;
   grid-template-columns: repeat(8, 1fr);
@@ -599,6 +618,9 @@ svg path {
   position: absolute;
   inset: 0;
   z-index: 2;
+  border-radius: 10px;
+  padding: 12px;
+  text-align: center;
   display: flex;
   flex-direction: column;
   align-items: center;

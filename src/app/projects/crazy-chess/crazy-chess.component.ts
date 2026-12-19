@@ -1,11 +1,15 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  ElementRef,
   OnDestroy,
   OnInit,
   computed,
+  effect,
   inject,
   signal,
+  untracked,
+  viewChild,
 } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { normalizeRoomKey } from '../room-code';
@@ -31,9 +35,11 @@ import {
   parseMove,
   play,
   replayLenient,
+  sameMove,
   sq,
 } from './engine/engine';
 import { KIND_NAME, PIECE_PATH, describeKinds, kindsOf } from './pieces';
+import type { ChessView3D } from './view3d/view3d';
 
 type Mode = 'computer' | 'local' | 'online';
 type Level = 'easy' | 'normal' | 'hard';
@@ -166,6 +172,18 @@ export class CrazyChessComponent implements OnInit, OnDestroy {
   readonly busy = signal(false);
   readonly sending = signal(false);
   readonly copied = signal(false);
+
+  /** The animated 3D board, or the flat one. */
+  readonly view = signal<'3d' | '2d'>('3d');
+  /** A move is being acted out on the 3D board; clicks wait until it has finished. */
+  readonly animating = signal(false);
+  private readonly stage = viewChild<ElementRef<HTMLCanvasElement>>('stage');
+  private view3d: ChessView3D | null = null;
+  private resizer: ResizeObserver | null = null;
+  /** What the 3D board is showing (or about to show, once its queued animations finish). */
+  private shown: { state: State; moves: string[] } | null = null;
+  private queue: Promise<void> = Promise.resolve();
+  private queued = 0;
 
   private aiTimer: ReturnType<typeof setTimeout> | null = null;
   /** How many entries the room's move list has, including any that were passed over. */
@@ -370,6 +388,129 @@ export class CrazyChessComponent implements OnInit, OnDestroy {
     this.code() ? `${location.origin}/arcade/crazy-chess?room=${this.code()}` : '',
   );
 
+  // ── The 3D board ─────────────────────────────────────────────────────────────────────────────
+
+  constructor() {
+    // The canvas comes and goes with the screen and the view toggle.
+    effect(() => {
+      const canvas = this.stage()?.nativeElement ?? null;
+      untracked(() => void this.attachView(canvas));
+    });
+    // Whenever the position changes, show it: act out new moves, or just redraw.
+    effect(() => {
+      const state = this.state();
+      const moves = this.moves();
+      const flipped = this.flipped();
+      untracked(() => this.present(state, moves, flipped));
+    });
+    effect(() => {
+      const cells = this.cells();
+      const selected = this.selected();
+      const busy = this.animating();
+      untracked(() => {
+        if (!this.view3d) return;
+        if (busy) {
+          this.view3d.setHighlights(null);
+          return;
+        }
+        const pick = (test: (c: CellView) => boolean) => cells.filter(test).map((c) => c.sq);
+        this.view3d.setHighlights({
+          selected: selected?.sq ?? -1,
+          moves: pick((c) => c.target === 'move'),
+          captures: pick((c) => c.target === 'capture'),
+          friends: pick((c) => c.target === 'friend'),
+          last: pick((c) => c.last),
+          danger: pick((c) => c.danger),
+        });
+      });
+    });
+  }
+
+  private async attachView(canvas: HTMLCanvasElement | null): Promise<void> {
+    this.resizer?.disconnect();
+    this.resizer = null;
+    this.view3d?.dispose();
+    this.view3d = null;
+    this.shown = null;
+    this.animating.set(false);
+    if (!canvas) return;
+    // three.js is only fetched when the 3D board is actually shown.
+    const { ChessView3D } = await import('./view3d/view3d');
+    if (this.stage()?.nativeElement !== canvas) return; // gone again while loading
+    let view: ChessView3D;
+    try {
+      view = new ChessView3D(canvas);
+    } catch {
+      this.view.set('2d'); // no WebGL here: fall back to the flat board
+      return;
+    }
+    this.view3d = view;
+    view.onSquare = (square) => this.clickSquare(square);
+    const fit = () => {
+      const width = canvas.clientWidth;
+      if (width > 0) view.setSize(width, Math.round(width * 0.9));
+    };
+    this.resizer = new ResizeObserver(fit);
+    this.resizer.observe(canvas);
+    fit();
+    this.present(this.state(), this.moves(), this.flipped());
+  }
+
+  /** Bring the 3D board up to date with the game. */
+  private present(state: State | null, moves: string[], flipped: boolean): void {
+    const view = this.view3d;
+    if (!view || !state) {
+      this.shown = null;
+      return;
+    }
+    view.setFlipped(flipped);
+    const shown = this.shown;
+    const extra = shown ? moves.length - shown.moves.length : -1;
+    const follows =
+      !!shown && extra > 0 && extra <= 3 && shown.moves.every((text, i) => moves[i] === text);
+    this.shown = { state, moves };
+    if (!follows) {
+      // A new game, a rejoin, or a jump we can't act out: just show where things stand.
+      this.queue = this.queue.then(() => {
+        if (this.view3d === view) view.sync(state);
+      });
+      return;
+    }
+    // One or more moves on from what is showing: play each in turn.
+    let from = shown!.state;
+    for (const text of moves.slice(shown!.moves.length)) {
+      const before = from;
+      const wanted = parseMove(text);
+      const move = wanted && legalMoves(before).find((m) => sameMove(m, wanted));
+      if (!move) {
+        this.queue = this.queue.then(() => {
+          if (this.view3d === view) view.sync(state);
+        });
+        return;
+      }
+      const after = play(before, move);
+      from = after;
+      this.queued++;
+      this.animating.set(true);
+      this.queue = this.queue.then(async () => {
+        if (this.view3d === view) {
+          view.speed = this.queued > 1 ? 1.7 : 1;
+          await view.animate(before, move, after);
+        }
+        this.queued--;
+        if (this.queued === 0) {
+          if (this.view3d === view && this.shown) view.sync(this.shown.state);
+          this.animating.set(false);
+        }
+      });
+    }
+  }
+
+  setView(view: '3d' | '2d'): void {
+    this.view.set(view);
+    this.saveSetup();
+  }
+
   // ── Setup ────────────────────────────────────────────────────────────────────────────────────
 
   ngOnInit(): void {
@@ -378,6 +519,7 @@ export class CrazyChessComponent implements OnInit, OnDestroy {
         rules?: Partial<Rules>;
         mode?: Mode;
         level?: Level;
+        view?: string;
       } | null;
       if (saved?.rules) {
         const rules = { ...NO_RULES };
@@ -386,6 +528,7 @@ export class CrazyChessComponent implements OnInit, OnDestroy {
       }
       if (saved?.mode && ['computer', 'local', 'online'].includes(saved.mode)) this.mode.set(saved.mode);
       if (saved?.level && saved.level in LEVELS) this.level.set(saved.level);
+      if (saved?.view === '2d' || saved?.view === '3d') this.view.set(saved.view);
     } catch {
       // A damaged save just means the defaults.
     }
@@ -398,6 +541,9 @@ export class CrazyChessComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.resizer?.disconnect();
+    this.view3d?.dispose();
+    this.view3d = null;
     this.rooms.stop();
     if (this.aiTimer) clearTimeout(this.aiTimer);
   }
@@ -405,7 +551,12 @@ export class CrazyChessComponent implements OnInit, OnDestroy {
   private saveSetup(): void {
     localStorage.setItem(
       'crazychess_setup',
-      JSON.stringify({ rules: this.rules(), mode: this.mode(), level: this.level() }),
+      JSON.stringify({
+        rules: this.rules(),
+        mode: this.mode(),
+        level: this.level(),
+        view: this.view(),
+      }),
     );
   }
 
@@ -474,7 +625,7 @@ export class CrazyChessComponent implements OnInit, OnDestroy {
 
   clickSquare(s: number): void {
     const state = this.state();
-    if (!state || !this.canAct()) return;
+    if (!state || !this.canAct() || this.animating()) return;
     const moves = this.options().get(s);
     if (moves) {
       if (moves.length > 1) this.choice.set(moves);

@@ -114,6 +114,10 @@
           </div>
         }
 
+        <div class="cc-boardwrap">
+          @if (view() === '3d') {
+            <canvas #stage class="cc-stage" aria-label="Chess board, 3D view"></canvas>
+          } @else {
         <div class="cc-board" [class.locked]="!canAct()" role="grid" aria-label="Chess board">
           @for (cell of cells(); track cell.sq) {
             <button
@@ -164,6 +168,8 @@
                 </span>
               }
             </button>
+          }
+        </div>
           }
 
           @if (choiceKind() === 'friend') {
@@ -264,6 +270,9 @@
             <button type="button" class="cc-btn cc-primary" (click)="start()">New game</button>
             <button type="button" class="cc-btn" (click)="backToSetup()">Change rules</button>
           }
+          <button type="button" class="cc-btn" (click)="setView(view() === '3d' ? '2d' : '3d')">
+            {{ view() === '3d' ? 'Flat board' : '3D board' }}
+          </button>
         </div>
 
         <h2>Rules in play</h2>
