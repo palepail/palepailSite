@@ -73,9 +73,9 @@ export const RULE_INFO: RuleInfo[] = [
     text: 'Pieces you capture go to your hand. Spend a turn to place one on any empty square.',
   },
   {
-    key: 'atomic',
-    name: 'Atomic captures',
-    text: 'Every capture explodes: the capturing piece and all pieces next to it are removed. Lone pawns survive.',
+    key: 'wololo',
+    name: 'Wololo',
+    text: 'A bishop that ends its move next to enemy pawns converts them: they change sides and march the other way.',
   },
   {
     key: 'frenzy',
@@ -558,9 +558,14 @@ export class CrazyChessComponent implements OnInit, OnDestroy {
     if (!move) return;
     const pieces = (s: State) => s.board.reduce((n, cell) => n + cell.length, 0);
     if (move.drop) this.audio.play('fall');
-    else if (captureSquare(last.state, move) >= 0) this.audio.play(state.rules.atomic ? 'boom' : 'jab');
+    else if (captureSquare(last.state, move) >= 0) this.audio.play('jab');
     else if (pieces(state) < pieces(last.state)) this.audio.play('merge');
     else this.audio.play('move');
+    // Pawns that changed sides.
+    const sides = new Map(last.state.board.flat().map((p) => [p.id, p.c]));
+    if (state.board.flat().some((p) => sides.has(p.id) && sides.get(p.id) !== p.c)) {
+      this.audio.play('wololo');
+    }
   }
 
   toggleSound(): void {

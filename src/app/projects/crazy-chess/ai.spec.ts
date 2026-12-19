@@ -88,7 +88,7 @@ describe('computer player', () => {
       merge: true,
       drops: true,
       wrap: true,
-      atomic: true,
+      wololo: true,
       frenzy: true,
       upgrade: true,
       lives: true,

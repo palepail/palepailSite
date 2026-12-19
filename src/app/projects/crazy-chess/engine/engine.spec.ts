@@ -12,6 +12,7 @@ import {
   State,
   applyMove,
   blockedSquares,
+  conversions,
   initialState,
   kingAttacked,
   legalMoves,
@@ -303,35 +304,72 @@ describe('rule: wrap-around', () => {
   });
 });
 
-describe('rule: atomic captures', () => {
-  it('removes the capturer and neighbours, but spares lone pawns', () => {
+describe('rule: wololo', () => {
+  const colourAt = (state: State, name: string) => state.board[at(name)][0]?.c;
+
+  it('converts every lone enemy pawn next to where a bishop ends its move', () => {
     const s = position(
-      { atomic: true },
-      { a1: 'wR', a5: 'bN', b5: 'bB', b6: 'bP', a6: 'bR', h1: 'wK', h8: 'bK' },
+      { wololo: true },
+      { c1: 'wB', e4: 'bP', f4: 'bP', g5: 'bP', h8: 'bK', a1: 'wK' },
     );
-    const next = go(s, 'a1a5');
-    expect(kindsAt(next, 'a5')).toBe(0); // the capturer is gone too
-    expect(kindsAt(next, 'b5')).toBe(0);
-    expect(kindsAt(next, 'a6')).toBe(0);
-    expect(kindsAt(next, 'b6')).toBe(P);
-    expect(kindsAt(next, 'a1')).toBe(0);
+    const next = go(s, 'c1e3');
+    expect(colourAt(next, 'e4')).toBe('w');
+    expect(colourAt(next, 'f4')).toBe('w');
+    expect(colourAt(next, 'g5')).toBe('b'); // two squares away
+    expect(next.board.flat().filter((p) => p.k === P && p.c === 'w').length).toBe(2);
   });
 
-  it('wins by blowing up the king', () => {
-    const s = position({ atomic: true }, { a1: 'wR', a8: 'bN', b8: 'bK', h1: 'wK' });
-    expect(go(s, 'a1a8').winner).toBe('w');
+  it('turns the pawn round: it now marches the other way', () => {
+    const s = position({ wololo: true }, { c1: 'wB', d4: 'bP', h8: 'bK', a1: 'wK' });
+    const next = go(s, 'c1e3', 'h8h7');
+    expect(targets(next, 'd4')).toEqual(['d5']);
   });
 
-  it("forbids captures that would destroy the mover's own king", () => {
-    const s = position({ atomic: true }, { e1: 'wK', d1: 'wR', d2: 'bN', e2: 'bP', h8: 'bK' });
-    expect(targets(s, 'e1')).not.toContain('d2'); // a king can't capture
-    expect(targets(s, 'e1')).not.toContain('e2');
-    expect(targets(s, 'd1')).not.toContain('d2'); // the blast would reach e1
+  it('only sways pawns: not pieces, kings, merged pieces or pawns sharing a square', () => {
+    const s = position(
+      { wololo: true, merge: true, share: true },
+      { c1: 'wB', d4: 'bN', e4: 'bRP', f4: 'bP,bP', d3: 'bK', a1: 'wK' },
+    );
+    const next = go(s, 'c1e3');
+    expect(next.board.flat().filter((p) => p.c === 'w').length).toBe(2); // bishop and king only
   });
 
-  it('warns when a capture next to the king is possible', () => {
-    const s = position({ atomic: true }, { a1: 'wR', a8: 'bN', b8: 'bK', h1: 'wK' }, 'b');
-    expect(kingAttacked(s, 'b')).toBe(true);
+  it('needs a bishop: a queen or rook converts nobody, a merged bishop does', () => {
+    const queen = position({ wololo: true }, { d1: 'wQ', e4: 'bP', h8: 'bK', a1: 'wK' });
+    expect(colourAt(go(queen, 'd1d3'), 'e4')).toBe('b');
+    const merged = position({ wololo: true, merge: true }, { c1: 'wBN', e4: 'bP', h8: 'bK', a1: 'wK' });
+    expect(colourAt(go(merged, 'c1e3'), 'e4')).toBe('w');
+  });
+
+  it('only happens when the bishop itself moves', () => {
+    const s = position({ wololo: true }, { e3: 'wB', a1: 'wK', e5: 'bP', h8: 'bK' }, 'b');
+    // The pawn walks up beside the bishop, and White moves something else.
+    const next = go(s, 'e5e4', 'a1a2');
+    expect(colourAt(next, 'e4')).toBe('b');
+  });
+
+  it('promotes a pawn converted on what is now its far rank', () => {
+    const s = position({ wololo: true }, { c6: 'wB', d8: 'bP', h1: 'bK', a1: 'wK' });
+    const next = go(s, 'c6d7');
+    expect(kindsAt(next, 'd8')).toBe(Q);
+    expect(colourAt(next, 'd8')).toBe('w');
+  });
+
+  it('reaches across the edge when the board wraps', () => {
+    const s = position({ wololo: true, wrap: true }, { c2: 'wB', h4: 'bP', h8: 'bK', e1: 'wK' });
+    const next = go(s, 'c2a4');
+    expect(colourAt(next, 'h4')).toBe('w');
+  });
+
+  it('previews what a move would convert', () => {
+    const s = position({ wololo: true }, { c1: 'wB', e4: 'bP', f4: 'bP', h8: 'bK', a1: 'wK' });
+    expect(conversions(s, find(s, 'c1e3')).map(squareName).sort()).toEqual(['e4', 'f4']);
+    expect(conversions(s, find(s, 'a1a2'))).toEqual([]);
+  });
+
+  it('is off without the rule', () => {
+    const s = position({}, { c1: 'wB', e4: 'bP', h8: 'bK', a1: 'wK' });
+    expect(colourAt(go(s, 'c1e3'), 'e4')).toBe('b');
   });
 });
 
@@ -501,23 +539,6 @@ describe('rule: two lives', () => {
     expect(next.board.flat().filter((p) => p.k === N).length).toBe(0);
   });
 
-  it('brings back pieces lost to an explosion too', () => {
-    const s = position(
-      { lives: true, atomic: true },
-      { a1: 'wR', a5: 'bN', b5: 'bB', h1: 'wK', h8: 'bK' },
-    );
-    s.board[at('a1')] = [{ ...s.board[at('a1')][0], home: at('a1') }];
-    s.board[at('a5')] = [{ ...s.board[at('a5')][0], home: at('b8') }];
-    s.board[at('b5')] = [{ ...s.board[at('b5')][0], home: at('c8') }];
-    const next = go(s, 'a1a5');
-    expect(kindsAt(next, 'a5')).toBe(0);
-    expect(kindsAt(next, 'b5')).toBe(0);
-    expect(kindsAt(next, 'a1')).toBe(R); // the capturer comes home as well
-    expect(kindsAt(next, 'b8')).toBe(N);
-    expect(kindsAt(next, 'c8')).toBe(B);
-    expect(next.board.flat().every((p) => p.k & K || p.spent)).toBe(true);
-  });
-
   it('is off without the rule', () => {
     const s = position({}, { a1: 'wR', a8: 'bN', e1: 'wK', e8: 'bK' });
     expect(go(s, 'a1a8').board.flat().filter((p) => p.k === N).length).toBe(0);
@@ -638,7 +659,7 @@ describe('notation and replay', () => {
       merge: true,
       drops: true,
       wrap: true,
-      atomic: true,
+      wololo: true,
       frenzy: true,
       upgrade: true,
       lives: true,

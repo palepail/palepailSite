@@ -48,8 +48,8 @@ export interface Rules {
   drops: boolean;
   /** The left and right edges of the board are joined. */
   wrap: boolean;
-  /** A capture explodes: the capturing piece and everything next to it but pawns is removed. */
-  atomic: boolean;
+  /** A bishop that ends its move next to enemy pawns converts them to its own side. */
+  wololo: boolean;
   /** Every fourth turn of yours, you move twice. */
   frenzy: boolean;
   /** A piece reaching the far rank moves up, once: knight or bishop to rook, rook to queen. */
@@ -66,7 +66,7 @@ export const RULE_KEYS: (keyof Rules)[] = [
   'merge',
   'drops',
   'wrap',
-  'atomic',
+  'wololo',
   'frenzy',
   'upgrade',
   'lives',
@@ -79,7 +79,7 @@ export const NO_RULES: Rules = {
   merge: false,
   drops: false,
   wrap: false,
-  atomic: false,
+  wololo: false,
   frenzy: false,
   upgrade: false,
   lives: false,
@@ -396,13 +396,29 @@ export function captureSquare(state: State, move: Move): number {
   return -1;
 }
 
+/**
+ * The squares of the enemy pawns this move would convert under the Wololo rule (for showing the
+ * player, and for the computer player's move ordering).
+ */
+export function conversions(state: State, move: Move): number[] {
+  if (!state.rules.wololo) return [];
+  const piece = movingPiece(state, move);
+  if (!piece) return [];
+  const target = state.board[move.to];
+  const merging = !move.share && target.length > 0 && target[0].c === piece.c;
+  if (!((merging ? piece.k | target[0].k : piece.k) & B)) return [];
+  const captured = captureSquare(state, move);
+  return neighbours(move.to, state.rules.wrap).filter((s) => {
+    const cell = state.board[s];
+    return s !== captured && cell.length === 1 && cell[0].c !== piece.c && cell[0].k === P;
+  });
+}
+
 /** Moves for the side to move, before the no-repeat rule is applied. */
 function candidateMoves(state: State): Move[] {
   const c = state.turn;
   const moves: Move[] = [];
   const far = lastRank(c);
-  const atomic = state.rules.atomic;
-  const ownKing = atomic ? kingSquare(state, c) : -1;
 
   for (let from = 0; from < 64; from++) {
     const cell = state.board[from];
@@ -414,10 +430,6 @@ function candidateMoves(state: State): Move[] {
         const move: Move = { from, to };
         if (i > 0) move.i = i;
         if (arrival.share) move.share = true;
-        if (atomic && captureSquare(state, move) >= 0) {
-          // You may not blow up your own king: it can't capture, and nothing may capture beside it.
-          if (piece.k & K || neighbours(to, state.rules.wrap).includes(ownKing)) continue;
-        }
         const target = state.board[to];
         const merging = !arrival.share && target.length > 0 && target[0].c === c;
         const kinds = merging ? piece.k | target[0].k : piece.k;
@@ -465,7 +477,6 @@ export function kingAttacked(state: State, color: Color): boolean {
     const cap = captureSquare(asEnemy, move);
     if (cap < 0) continue;
     if (cap === king) return true;
-    if (state.rules.atomic && neighbours(move.to, state.rules.wrap).includes(king)) return true;
   }
   return false;
 }
@@ -526,6 +537,8 @@ export function applyMove(state: State, move: Move): State {
   const dead: Array<{ piece: Piece; taken: boolean }> = [];
   const to = move.to;
   let movedId = -1;
+  /** The piece that just moved has a bishop in it (for the Wololo rule). */
+  let preacher = false;
 
   if (move.drop) {
     // A piece from hand has already been through both of its lives.
@@ -598,20 +611,7 @@ export function applyMove(state: State, move: Move): State {
     board[to] = beside ? [beside, arrived] : [arrived];
     movedId = piece.id;
 
-    if (captured >= 0 && rules.atomic) {
-      // The capturing piece goes up with everything around it; lone pawns are left standing.
-      for (const s of neighbours(to, rules.wrap)) {
-        const cell = board[s];
-        if (cell.length === 0) continue;
-        const stay = cell.filter((p) => p.k === P);
-        if (stay.length === cell.length) continue;
-        for (const p of cell) if (p.k !== P) dead.push({ piece: p, taken: false });
-        board[s] = stay.length ? stay : EMPTY;
-      }
-      dead.push({ piece: arrived, taken: false });
-      board[to] = EMPTY;
-      movedId = -1;
-    }
+    preacher = !!(kinds & B);
   }
 
   if (dead.length > 0) {
@@ -637,6 +637,30 @@ export function applyMove(state: State, move: Move): State {
   }
 
   if (movedId >= 0) cur = [...cur, movedId];
+
+  // Wololo: a bishop that has just moved wins over every lone enemy pawn standing next to it.
+  // (Pawns sharing a square, or merged into something bigger, are not swayed.)
+  if (rules.wololo && preacher) {
+    const turned: number[] = [];
+    for (const s of neighbours(to, rules.wrap)) {
+      const cell = board[s];
+      if (cell.length !== 1 || cell[0].c === c || cell[0].k !== P) continue;
+      const pawn: Piece = { ...cell[0], c, m: true };
+      // It now marches the other way. One already standing on its new far rank promotes there.
+      if (rankOf(s) === lastRank(c)) {
+        pawn.k = Q;
+        pawn.up = true;
+      }
+      board[s] = [pawn];
+      turned.push(pawn.id);
+    }
+    if (turned.length > 0) {
+      const keep = (ids: number[]) => ids.filter((id) => !turned.includes(id));
+      prev = { w: keep(prev.w), b: keep(prev.b) };
+      cur = keep(cur);
+      quiet = 0;
+    }
+  }
 
   // Who still has a king?
   let whiteKing = false;

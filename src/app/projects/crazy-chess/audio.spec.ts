@@ -2,7 +2,7 @@ import { ChessAudio, Sfx } from './audio';
 
 const ALL: Sfx[] = [
   'select', 'move', 'hop', 'jab', 'stomp', 'bolt', 'fizz', 'ram', 'whoosh', 'shatter', 'smash',
-  'boom', 'fall', 'respawn', 'merge', 'promote', 'walls', 'warn', 'win', 'lose', 'draw',
+  'wololo', 'fall', 'respawn', 'merge', 'promote', 'walls', 'warn', 'win', 'lose', 'draw',
 ];
 
 /** Just enough of Web Audio to count what a sound asks for. */

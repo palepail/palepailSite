@@ -593,31 +593,7 @@ export class ChessView3D {
       await this.fight(mover, victims, standing(captured, 0, 1));
       for (const v of victims) this.removeFigure(v.id);
 
-      if (after.rules.atomic) {
-        // The capture goes off: everything caught in it is thrown clear.
-        const flash = this.glow(0xffd27a, 0.3);
-        flash.position.copy(target).setY(0.4);
-        this.shake = 0.35;
-        this.sfx('boom');
-        this.shockwave(target, 0xff8a3c, 3.4, 0.6);
-        this.sparkle(target, 0xff8a3c, 26, 1.6);
-        const blown: Figure[] = [];
-        for (const cell of before.board) {
-          for (const p of cell) {
-            const f = this.figures.get(p.id);
-            if (f && dying(p)) blown.push(f);
-          }
-        }
-        await Promise.all([
-          this.tween(0.45, (t) => {
-            flash.scale.setScalar(1 + easeOut(t) * 5);
-            (flash.material as THREE.MeshBasicMaterial).opacity = 1 - t;
-          }),
-          ...blown.map((f) => this.launch(f, target, 0.8)),
-        ]);
-        this.drop(flash);
-        for (const f of blown) this.removeFigure(f.id);
-      } else if (captured !== move.to) {
+      if (captured !== move.to) {
         await this.travel(mover.group, target, 0.2, 0.08); // en passant: step onto the square
       }
     } else {
@@ -665,6 +641,33 @@ export class ChessView3D {
         g.scale.setScalar(g.scale.x * (1 - t * 0.12));
       });
     }
+    // Wololo: the bishop calls out, and the pawns beside it turn their coats.
+    const turned: Figure[] = [];
+    for (const cell of before.board) {
+      for (const p of cell) {
+        const then = afterIds.get(p.id);
+        const f = this.figures.get(p.id);
+        if (then && f && then.piece.c !== p.c) turned.push(f);
+      }
+    }
+    if (turned.length > 0 && this.figures.has(piece.id)) {
+      const g = mover.group;
+      const tint = piece.c === 'w' ? 0xf3e7cf : 0x8a6fa8;
+      this.sfx('wololo');
+      this.shockwave(g.position, tint, 2.2, 0.7);
+      await Promise.all([
+        this.tween(0.6, (t) => (g.position.y = Math.abs(Math.sin(t * Math.PI * 3)) * 0.16)),
+        ...turned.map((f) => {
+          const yaw = f.group.rotation.y;
+          const y = f.group.position.y;
+          return this.tween(0.6, (t) => {
+            f.group.rotation.y = yaw + ease(t) * Math.PI * 3;
+            f.group.position.y = y + Math.sin(Math.PI * t) * 0.35;
+          });
+        }),
+      ]);
+    }
+
     // Anything that died with a life to spare is about to reappear at home.
     const back = before.board.some((cell) => cell.some((p) => !p.spent && !!afterIds.get(p.id)?.piece.spent));
     if (back) this.sfx('respawn');

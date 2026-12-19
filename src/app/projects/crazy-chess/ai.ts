@@ -15,6 +15,7 @@ import {
   State,
   applyMove,
   captureSquare,
+  conversions,
   fileOf,
   legalMoves,
   movingPiece,
@@ -96,7 +97,7 @@ function searchMoves(state: State, full: boolean): Move[] {
     }
     if (m.promo) return 800 + VALUE[m.promo];
     if (m.drop) return 50;
-    return 0;
+    return conversions(state, m).length * 300;
   };
   return keep
     .map((m) => ({ m, s: score(m) }))

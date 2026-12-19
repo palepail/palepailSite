@@ -14,7 +14,7 @@ export type Sfx =
   | 'whoosh'
   | 'shatter'
   | 'smash'
-  | 'boom'
+  | 'wololo'
   | 'fall'
   | 'respawn'
   | 'merge'
@@ -276,10 +276,16 @@ export class ChessAudio {
         this.noise(0.3, { freq: 700, to: 150, gain: 0.4, type: 'lowpass' });
         this.tone(900, 0.5, { type: 'sine', gain: 0.06, at: 0.02 });
         break;
-      case 'boom':
-        this.tone(110, 0.9, { type: 'sine', gain: 0.6, to: 28 });
-        this.noise(0.8, { freq: 1800, to: 80, gain: 0.55, type: 'lowpass' });
-        this.noise(0.12, { freq: 5000, gain: 0.3, type: 'highpass' });
+      case 'wololo': // a three-syllable chant: wo - lo - lo
+        [
+          [196, 233],
+          [262, 233],
+          [233, 196],
+        ].forEach(([from, to], i) => {
+          this.tone(from, 0.24, { type: 'sawtooth', gain: 0.12, to, at: i * 0.2, attack: 0.04 });
+          this.tone(from * 2, 0.24, { type: 'triangle', gain: 0.08, to: to * 2, at: i * 0.2, attack: 0.04 });
+        });
+        this.noise(0.6, { freq: 700, to: 1100, gain: 0.05, q: 3 });
         break;
       case 'fall':
         this.tone(900, 0.3, { type: 'sine', gain: 0.1, to: 200 });
