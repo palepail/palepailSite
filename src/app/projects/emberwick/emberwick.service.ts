@@ -2,7 +2,7 @@ import { Injectable } from '@angular/core';
 import { addDoc, collection, getDocs, limit, orderBy, query, Timestamp, where } from 'firebase/firestore';
 import { db } from '../../firebase.config';
 import { GhostSnapshot, HeroId, RunState } from './core/types';
-import { sanitizeGhost } from './core/run';
+import { ghostRoundKey, migrateGrid, sanitizeGhost } from './core/run';
 
 /** Lifetime progress, kept in this browser only. */
 export interface Profile {
@@ -68,7 +68,7 @@ export class EmberwickService {
   loadRun(): RunState | null {
     const run = readJson<RunState>(RUN_KEY);
     if (!run || run.v !== 1 || run.over || !Array.isArray(run.cells) || !Array.isArray(run.items)) return null;
-    return run;
+    return migrateGrid(run) ? run : null;
   }
 
   saveRun(run: RunState | null): void {
@@ -85,15 +85,17 @@ export class EmberwickService {
 
   /** Publish the player's build so others can fight it later. Failures are silent by design. */
   async publishGhost(ghost: GhostSnapshot): Promise<void> {
-    if (!ghost.items.length) return;
+    const roundKey = ghostRoundKey(ghost.round);
+    if (!ghost.items.length || roundKey === null) return;
     try {
       const ref = await addDoc(collection(db, COLLECTION), {
         v: 1,
         name: ghost.name,
         heroId: ghost.heroId,
-        round: ghost.round,
+        // Version and round together: see ghostRoundKey.
+        round: roundKey,
         wins: ghost.wins,
-        items: ghost.items.map((i) => ({ id: i.id, x: i.x, y: i.y, rot: i.rot })),
+        items: ghost.items.map((i) => ({ id: i.id, x: i.x, y: i.y, rot: i.rot, ...((i.lvl ?? 1) > 1 ? { lvl: i.lvl } : {}) })),
         boons: ghost.boons,
         rand: Math.random(),
         date: Timestamp.now(),
@@ -107,23 +109,26 @@ export class EmberwickService {
   }
 
   /**
-   * Other players' builds for a round, in random order. Empty when offline, blocked, or nobody
-   * has reached that round yet — the game then falls back to generated opponents.
+   * Other players' builds for a round, in random order, and only ones made under the current
+   * rules (see GHOST_VERSION). Empty when offline, blocked, or nobody has reached that round yet
+   * — the game then falls back to generated opponents.
    */
   async fetchGhosts(round: number, count = 6): Promise<GhostSnapshot[]> {
+    const roundKey = ghostRoundKey(round);
+    if (roundKey === null) return [];
     try {
       const mine = new Set(readJson<string[]>(MINE_KEY) ?? []);
       const pivot = Math.random();
       const col = collection(db, COLLECTION);
       const run = async (op: '>=' | '<', dir: 'asc' | 'desc') =>
-        (await getDocs(query(col, where('round', '==', round), where('rand', op, pivot), orderBy('rand', dir), limit(count)))).docs;
+        (await getDocs(query(col, where('round', '==', roundKey), where('rand', op, pivot), orderBy('rand', dir), limit(count)))).docs;
       let docs = await run('>=', 'asc');
       if (docs.length < count) docs = [...docs, ...(await run('<', 'desc'))];
       const out: GhostSnapshot[] = [];
       for (const d of docs) {
         if (mine.has(d.id)) continue;
         // Anyone can write to this collection, so every document is rebuilt from content ids.
-        const ghost = sanitizeGhost(d.data());
+        const ghost = sanitizeGhost({ ...d.data(), round });
         if (ghost && ghost.items.length) out.push(ghost);
       }
       return out;

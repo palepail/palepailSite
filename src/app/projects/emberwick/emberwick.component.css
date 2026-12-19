@@ -898,16 +898,17 @@
 
   .grid {
     position: relative;
-    width: min(100cqw, 140cqh);
-    aspect-ratio: 7 / 5;
+    /* --gw × --gh cells (set on the root from the game's grid size). */
+    width: min(100cqw, calc(100cqh * var(--gw) / var(--gh)));
+    aspect-ratio: var(--gw) / var(--gh);
   }
 
   .cell {
     position: absolute;
-    left: calc(var(--x) / 7 * 100%);
-    top: calc(var(--y) / 5 * 100%);
-    width: calc(100% / 7);
-    height: calc(100% / 5);
+    left: calc(var(--x) / var(--gw) * 100%);
+    top: calc(var(--y) / var(--gh) * 100%);
+    width: calc(100% / var(--gw));
+    height: calc(100% / var(--gh));
     padding: 2px;
 
     &::before {
@@ -1001,10 +1002,10 @@
 
   .pitem {
     position: absolute;
-    left: calc(var(--x) / 7 * 100% + 3px);
-    top: calc(var(--y) / 5 * 100% + 3px);
-    width: calc(var(--w) / 7 * 100% - 6px);
-    height: calc(var(--h) / 5 * 100% - 6px);
+    left: calc(var(--x) / var(--gw) * 100% + 3px);
+    top: calc(var(--y) / var(--gh) * 100% + 3px);
+    width: calc(var(--w) / var(--gw) * 100% - 6px);
+    height: calc(var(--h) / var(--gh) * 100% - 6px);
     cursor: grab;
     touch-action: none;
     transition:
@@ -1393,7 +1394,7 @@
   }
 
   .mini-pack {
-    --mc: clamp(22px, 2.9vw, 34px);
+    --mc: clamp(18px, 2.3vw, 28px);
     padding: 6px;
     background: rgba(10, 8, 7, 0.62);
     border: 1px solid var(--line);
@@ -1407,8 +1408,8 @@
 
   .mini-grid {
     position: relative;
-    width: calc(var(--mc) * 7);
-    height: calc(var(--mc) * 5);
+    width: calc(var(--mc) * var(--gw));
+    height: calc(var(--mc) * var(--gh));
   }
 
   .mitem {
@@ -1766,7 +1767,7 @@
     }
 
     .mini-pack {
-      --mc: 19px;
+      --mc: 15px;
     }
 
     .battle-bottom {
@@ -2270,7 +2271,7 @@
   }
 
   body.game-mode .ew .grid {
-    width: max(180px, calc((100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 74px) * 1.4));
+    width: max(180px, calc((100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 74px) * var(--gw) / var(--gh)));
   }
 
   body.game-mode .ew .side-col {

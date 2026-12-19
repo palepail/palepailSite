@@ -69,10 +69,10 @@ describe('forging and fusion', () => {
 
   it('fusing replaces both parts with the result where the target was', () => {
     const run = freshRun();
-    run.items.push({ uid: 1, id: 'censer', x: 2, y: 1, rot: false }, { uid: 2, id: 'flame_fans', x: 3, y: 1, rot: false });
+    run.items.push({ uid: 1, id: 'censer', x: 3, y: 1, rot: false }, { uid: 2, id: 'flame_fans', x: 4, y: 1, rot: false });
     const res = combine(run, 2, 1);
     expect(res.ok).toBe(true);
-    expect(run.items.map((i) => [i.id, i.x, i.y])).toEqual([['brimstone_hook', 2, 1]]);
+    expect(run.items.map((i) => [i.id, i.x, i.y])).toEqual([['brimstone_hook', 3, 1]]);
   });
 
   it('buys a shop copy straight into an owned item without needing room', () => {

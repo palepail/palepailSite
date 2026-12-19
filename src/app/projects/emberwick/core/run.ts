@@ -336,6 +336,25 @@ export function buildPlayerUnit(run: RunState): UnitBuild {
 // Ghosts (async PvP)
 // ---------------------------------------------------------------------------------------------
 
+/**
+ * Which rules a saved rival build was made under. Raise it whenever builds from before a change
+ * would no longer be a fair fight (item shapes, the backpack's size, a balance pass): players are
+ * only ever matched with builds of the same version and the same round, so older ones are simply
+ * never met again. 0 was everything before item shapes and the 9 × 6 backpack.
+ */
+export const GHOST_VERSION = 1;
+
+/**
+ * The value a rival build is stored and looked up under: its version and round in one number
+ * (version 1, round 7 is 107). The database already indexes builds by round and only accepts
+ * rounds up to 999, so this separates versions without a new field, index or rule. Null if the
+ * round cannot be stored this way.
+ */
+export function ghostRoundKey(round: number, version = GHOST_VERSION): number | null {
+  if (!Number.isInteger(round) || round < 1 || round > 99 || version < 0 || version > 9) return null;
+  return version * 100 + round;
+}
+
 export function snapshot(run: RunState): GhostSnapshot {
   return {
     v: 1,
@@ -421,11 +440,35 @@ export function buildGhostUnit(ghost: GhostSnapshot, round: number = ghost.round
 // Run lifecycle
 // ---------------------------------------------------------------------------------------------
 
+/**
+ * Bring a run saved on the old 7 × 5 backpack onto today's grid: its cells and items move across
+ * so that the starting block lands on the new starting block. Returns false if the save cannot
+ * be read as either size.
+ */
+export function migrateGrid(run: RunState): boolean {
+  if (run.cells.length === GRID_W * GRID_H) return true;
+  const OLD_W = 7;
+  const OLD_H = 5;
+  if (run.cells.length !== OLD_W * OLD_H) return false;
+  const dx = Math.floor((GRID_W - 3) / 2) - 2;
+  const dy = Math.floor((GRID_H - 3) / 2) - 1;
+  const cells = new Array<boolean>(GRID_W * GRID_H).fill(false);
+  for (let y = 0; y < OLD_H; y++) for (let x = 0; x < OLD_W; x++) if (run.cells[y * OLD_W + x]) cells[cellIndex(x + dx, y + dy)] = true;
+  run.cells = cells;
+  for (const it of run.items) {
+    it.x += dx;
+    it.y += dy;
+  }
+  return true;
+}
+
 export function newRun(mode: GameMode, heroId: HeroId, playerName: string, seed: number): RunState {
   const hero = HERO_BY_ID[heroId];
   const cells = new Array<boolean>(GRID_W * GRID_H).fill(false);
-  // A 3×3 block in the middle of the 7×5 grid.
-  for (let y = 1; y <= 3; y++) for (let x = 2; x <= 4; x++) cells[cellIndex(x, y)] = true;
+  // A 3×3 block in the middle of the grid.
+  const x0 = Math.floor((GRID_W - 3) / 2);
+  const y0 = Math.floor((GRID_H - 3) / 2);
+  for (let y = y0; y < y0 + 3; y++) for (let x = x0; x < x0 + 3; x++) cells[cellIndex(x, y)] = true;
   const lives = mode === 'descent' ? ECON.descentLives : ECON.arenaLives;
   const run: RunState = {
     v: 1,

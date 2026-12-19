@@ -578,8 +578,9 @@ export interface PlacedItem {
   lvl?: number;
 }
 
-export const GRID_W = 7;
-export const GRID_H = 5;
+/** The backpack, fully unlocked. It was 7 × 5 until item shapes arrived and needed the room. */
+export const GRID_W = 9;
+export const GRID_H = 6;
 
 export type GameMode = 'descent' | 'arena';
 

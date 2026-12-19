@@ -1,4 +1,4 @@
-<div class="ew" [class.fs]="isFullscreen" [class.dragging]="drag?.active" (contextmenu)="onContext($event)" (pointerdown)="touchWake()">
+<div class="ew" [style.--gw]="GRID_W" [style.--gh]="GRID_H" [class.fs]="isFullscreen" [class.dragging]="drag?.active" (contextmenu)="onContext($event)" (pointerdown)="touchWake()">
   <div class="stage" #stage>
     <canvas #canvas class="scene"></canvas>
     <div class="floaters" #floaters></div>
