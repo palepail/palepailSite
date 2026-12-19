@@ -24,7 +24,9 @@ import * as Ably from 'ably';
 import { db } from '../../firebase.config';
 import { environment } from '../../../environments/environment';
 import { NetFrame, NetSlot, TurnDoc } from './monkeys-net';
-import { BANNED_WORDS } from './banned-words';
+import { normalizeRoomKey, randomRoomKey } from '../room-code';
+
+export { containsBannedWord, normalizeRoomKey, randomRoomKey } from '../room-code';
 
 const ROOMS = 'MonkeysRooms';
 /** A lobby player who hasn't checked in for this long is treated as gone. */
@@ -66,25 +68,6 @@ export interface PlayerProfile {
 }
 
 export type JoinResult = 'ok' | 'missing' | 'in_use' | 'full';
-
-export function containsBannedWord(key: string): boolean {
-  const upper = key.toUpperCase();
-  return BANNED_WORDS.some((word) => upper.includes(word));
-}
-
-/** Six characters, without the look-alikes (0/O, 1/I), and never spelling something rude. */
-export function randomRoomKey(random: () => number = Math.random): string {
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  for (;;) {
-    let key = '';
-    for (let i = 0; i < 6; i++) key += chars[Math.floor(random() * chars.length)];
-    if (!containsBannedWord(key)) return key;
-  }
-}
-
-export function normalizeRoomKey(input: string): string {
-  return input.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
-}
 
 function getOrCreateUid(): string {
   // Per tab, so two tabs on one machine are two players (which also makes local testing possible).

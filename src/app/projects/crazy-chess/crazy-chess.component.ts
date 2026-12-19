@@ -1,0 +1,631 @@
+import {
+  ChangeDetectionStrategy,
+  Component,
+  OnDestroy,
+  OnInit,
+  computed,
+  inject,
+  signal,
+} from '@angular/core';
+import { ActivatedRoute, RouterLink } from '@angular/router';
+import { normalizeRoomKey } from '../room-code';
+import { chooseMove } from './ai';
+import { ChessRoom, CrazyChessRooms } from './crazy-chess-rooms.service';
+import {
+  Color,
+  HAND_KINDS,
+  K,
+  Move,
+  NO_RULES,
+  RULE_KEYS,
+  Rules,
+  State,
+  captureSquare,
+  initialState,
+  kingAttacked,
+  legalMoves,
+  moveToString,
+  other,
+  parseMove,
+  play,
+  replayLenient,
+  sq,
+} from './engine/engine';
+import { KIND_NAME, PIECE_PATH, describeKinds, kindsOf } from './pieces';
+
+type Mode = 'computer' | 'local' | 'online';
+type Level = 'easy' | 'normal' | 'hard';
+
+interface RuleInfo {
+  key: keyof Rules;
+  name: string;
+  text: string;
+}
+
+export const RULE_INFO: RuleInfo[] = [
+  {
+    key: 'merge',
+    name: 'Merging',
+    text: 'Move a piece onto one of your own (not the king) to combine them. The new piece moves like both.',
+  },
+  {
+    key: 'drops',
+    name: 'Drops',
+    text: 'Pieces you capture go to your hand. Spend a turn to place one on any empty square.',
+  },
+  {
+    key: 'atomic',
+    name: 'Atomic captures',
+    text: 'Every capture explodes: the capturing piece and all pieces next to it are removed. Lone pawns survive.',
+  },
+  {
+    key: 'frenzy',
+    name: 'Frenzy',
+    text: 'Every fourth turn of yours, you make two moves.',
+  },
+  {
+    key: 'wrap',
+    name: 'Wrap-around',
+    text: 'The left and right edges are joined: pieces move off one side and on at the other.',
+  },
+  {
+    key: 'upgrade',
+    name: 'Upgrades',
+    text: 'Any piece that reaches the far rank moves up: knight or bishop to rook, rook to queen.',
+  },
+  {
+    key: 'blocked',
+    name: 'Blocked squares',
+    text: 'A few squares in the middle are walled off. Nothing lands on them or slides through.',
+  },
+  {
+    key: 'noRepeat',
+    name: 'No repeats',
+    text: "You can't move a piece you moved on your previous turn.",
+  },
+];
+
+const LEVELS: Record<Level, { ms: number; depth: number }> = {
+  easy: { ms: 120, depth: 2 },
+  normal: { ms: 500, depth: 4 },
+  hard: { ms: 1500, depth: 6 },
+};
+
+interface Cell {
+  sq: number;
+  dark: boolean;
+  blocked: boolean;
+  color: Color | null;
+  /** Kinds, strongest first. */
+  kinds: number[];
+  label: string;
+  selected: boolean;
+  /** A move from the selected piece can land here: plain, capture or merge. */
+  target: '' | 'move' | 'capture' | 'merge';
+  last: boolean;
+  resting: boolean;
+  danger: boolean;
+  file: string;
+  rank: string;
+}
+
+@Component({
+  selector: 'app-crazy-chess',
+  imports: [RouterLink],
+  templateUrl: './crazy-chess.component.html',
+  styleUrl: './crazy-chess.component.css',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+export class CrazyChessComponent implements OnInit, OnDestroy {
+  private readonly rooms = inject(CrazyChessRooms);
+  private readonly route = inject(ActivatedRoute);
+
+  readonly ruleInfo = RULE_INFO;
+  readonly handKinds = HAND_KINDS;
+  readonly promoKinds = [16, 8, 4, 2];
+  readonly paths = PIECE_PATH;
+  readonly kindName = KIND_NAME;
+
+  readonly screen = signal<'setup' | 'game'>('setup');
+  readonly mode = signal<Mode>('computer');
+  readonly level = signal<Level>('normal');
+  readonly rules = signal<Rules>({ ...NO_RULES, merge: true, drops: true });
+  readonly state = signal<State | null>(null);
+  readonly moves = signal<string[]>([]);
+  readonly selected = signal<number | null>(null);
+  readonly dropKind = signal<number | null>(null);
+  readonly promo = signal<{ from: number; to: number } | null>(null);
+  readonly thinking = signal(false);
+
+  // Online
+  readonly code = signal('');
+  readonly room = signal<ChessRoom | null>(null);
+  readonly joinCode = signal('');
+  readonly error = signal('');
+  readonly busy = signal(false);
+  readonly sending = signal(false);
+  readonly copied = signal(false);
+
+  private aiTimer: ReturnType<typeof setTimeout> | null = null;
+  /** How many entries the room's move list has, including any that were passed over. */
+  private roomLength = 0;
+  private seed = 0;
+
+  readonly mySide = computed<Color | null>(() => {
+    const room = this.room();
+    return room ? this.rooms.sideIn(room) : null;
+  });
+
+  /** Black sits at the bottom only for the player who is Black online. */
+  readonly flipped = computed(() => this.mode() === 'online' && this.mySide() === 'b');
+
+  readonly activeRules = computed(() => {
+    const rules = this.state()?.rules ?? this.rules();
+    return RULE_INFO.filter((r) => rules[r.key]);
+  });
+
+  readonly legal = computed(() => {
+    const state = this.state();
+    return state ? legalMoves(state) : [];
+  });
+
+  /** Online: someone resigned, or the game ended on the board. */
+  readonly winner = computed<Color | 'draw' | null>(() => {
+    const room = this.room();
+    if (this.mode() === 'online' && room?.resigned) return other(room.resigned);
+    return this.state()?.winner ?? null;
+  });
+
+  /** May the person at this screen move right now? */
+  readonly canAct = computed(() => {
+    const state = this.state();
+    if (!state || this.winner()) return false;
+    switch (this.mode()) {
+      case 'local':
+        return true;
+      case 'computer':
+        return state.turn === 'w' && !this.thinking();
+      case 'online':
+        return this.room()?.status === 'playing' && state.turn === this.mySide() && !this.sending();
+    }
+  });
+
+  readonly sideName = (c: Color) => (c === 'w' ? 'White' : 'Black');
+
+  readonly status = computed(() => {
+    const state = this.state();
+    if (!state) return '';
+    const room = this.room();
+    const winner = this.winner();
+    if (winner) {
+      if (winner === 'draw') return 'Draw.';
+      const how = this.mode() === 'online' && room?.resigned ? 'by resignation' : 'by capturing the king';
+      return `${this.sideName(winner)} wins ${how}.`;
+    }
+    if (this.mode() === 'online' && room?.status === 'waiting') return 'Waiting for an opponent to join…';
+    const who = this.sideName(state.turn);
+    const yours =
+      this.mode() === 'online'
+        ? state.turn === this.mySide()
+        : this.mode() === 'computer'
+          ? state.turn === 'w'
+          : null;
+    const lead =
+      yours === null
+        ? `${who} to move`
+        : yours
+          ? 'Your move'
+          : this.mode() === 'online'
+            ? `Waiting for ${who}`
+            : `${who} is thinking`;
+    const extra = state.movesLeft > 1 ? ' — frenzy: two moves!' : state.cur.length > 0 ? ' — one more move' : '';
+    return lead + extra + '.';
+  });
+
+  readonly warning = computed(() => {
+    const state = this.state();
+    if (!state || this.winner()) return '';
+    if (kingAttacked(state, state.turn)) return `${this.sideName(state.turn)}'s king can be captured!`;
+    return '';
+  });
+
+  readonly lastMove = computed<Move | null>(() => {
+    const list = this.moves();
+    return list.length ? parseMove(list[list.length - 1]) : null;
+  });
+
+  /** Moves from the selected piece (or the selected hand piece), by destination. */
+  private readonly options = computed(() => {
+    const byTarget = new Map<number, Move[]>();
+    const from = this.selected();
+    const drop = this.dropKind();
+    for (const m of this.legal()) {
+      const match = drop !== null ? m.drop === drop : from !== null && m.from === from;
+      if (!match) continue;
+      const list = byTarget.get(m.to) ?? [];
+      list.push(m);
+      byTarget.set(m.to, list);
+    }
+    return byTarget;
+  });
+
+  readonly cells = computed<Cell[]>(() => {
+    const state = this.state();
+    if (!state) return [];
+    const options = this.options();
+    const last = this.lastMove();
+    const selected = this.selected();
+    const resting =
+      state.rules.noRepeat && !this.winner()
+        ? state.prev[state.turn].filter((s) => !this.legal().some((m) => m.from === s))
+        : [];
+    const danger: number[] = [];
+    if (!this.winner()) {
+      for (const c of ['w', 'b'] as Color[]) {
+        if (kingAttacked(state, c)) {
+          danger.push(state.board.findIndex((p) => p && p.c === c && p.k & K));
+        }
+      }
+    }
+    const flipped = this.flipped();
+    const cells: Cell[] = [];
+    for (let row = 0; row < 8; row++) {
+      for (let col = 0; col < 8; col++) {
+        const rank = flipped ? row : 7 - row;
+        const file = flipped ? 7 - col : col;
+        const s = sq(file, rank);
+        const piece = state.board[s];
+        const moves = options.get(s);
+        let target: Cell['target'] = '';
+        if (moves) {
+          target = captureSquare(state, moves[0]) >= 0 ? 'capture' : piece ? 'merge' : 'move';
+        }
+        cells.push({
+          sq: s,
+          dark: (file + rank) % 2 === 0,
+          blocked: state.blocked[s],
+          color: piece?.c ?? null,
+          kinds: piece ? kindsOf(piece.k) : [],
+          label: piece ? `${this.sideName(piece.c)} ${describeKinds(piece.k)}` : '',
+          selected: selected === s,
+          target,
+          last: !!last && (last.to === s || last.from === s),
+          resting: resting.includes(s),
+          danger: danger.includes(s),
+          file: row === 7 ? 'abcdefgh'[file] : '',
+          rank: col === 0 ? String(rank + 1) : '',
+        });
+      }
+    }
+    return cells;
+  });
+
+  /** The two hands, top one first as drawn. */
+  readonly hands = computed(() => {
+    const state = this.state();
+    if (!state || !state.rules.drops) return null;
+    const bottom: Color = this.flipped() ? 'b' : 'w';
+    const hand = (c: Color) => ({
+      color: c,
+      pieces: HAND_KINDS.map((kind, i) => ({ kind, count: state.hands[c][i] })).filter((p) => p.count > 0),
+      mine: this.canAct() && state.turn === c,
+    });
+    return { top: hand(other(bottom)), bottom: hand(bottom) };
+  });
+
+  readonly shareLink = computed(() =>
+    this.code() ? `${location.origin}/arcade/crazy-chess?room=${this.code()}` : '',
+  );
+
+  // ── Setup ────────────────────────────────────────────────────────────────────────────────────
+
+  ngOnInit(): void {
+    try {
+      const saved = JSON.parse(localStorage.getItem('crazychess_setup') ?? 'null') as {
+        rules?: Partial<Rules>;
+        mode?: Mode;
+        level?: Level;
+      } | null;
+      if (saved?.rules) {
+        const rules = { ...NO_RULES };
+        for (const key of RULE_KEYS) rules[key] = saved.rules[key] === true;
+        this.rules.set(rules);
+      }
+      if (saved?.mode && ['computer', 'local', 'online'].includes(saved.mode)) this.mode.set(saved.mode);
+      if (saved?.level && saved.level in LEVELS) this.level.set(saved.level);
+    } catch {
+      // A damaged save just means the defaults.
+    }
+
+    // A shared link (?room=CODE) or a game left open in this browser takes you straight back in.
+    const linked = normalizeRoomKey(this.route.snapshot.queryParamMap.get('room') ?? '');
+    const stored = localStorage.getItem('crazychess_room') ?? '';
+    if (linked.length === 6) void this.joinRoom(linked);
+    else if (stored) void this.resumeRoom(stored);
+  }
+
+  ngOnDestroy(): void {
+    this.rooms.stop();
+    if (this.aiTimer) clearTimeout(this.aiTimer);
+  }
+
+  private saveSetup(): void {
+    localStorage.setItem(
+      'crazychess_setup',
+      JSON.stringify({ rules: this.rules(), mode: this.mode(), level: this.level() }),
+    );
+  }
+
+  setMode(mode: Mode): void {
+    this.mode.set(mode);
+    this.error.set('');
+    this.saveSetup();
+  }
+
+  setLevel(level: Level): void {
+    this.level.set(level);
+    this.saveSetup();
+  }
+
+  toggleRule(key: keyof Rules): void {
+    this.rules.update((r) => ({ ...r, [key]: !r[key] }));
+    this.saveSetup();
+  }
+
+  /** Roll two to four rules at random. */
+  randomRules(): void {
+    const keys = [...RULE_KEYS];
+    for (let i = keys.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [keys[i], keys[j]] = [keys[j], keys[i]];
+    }
+    const count = 2 + Math.floor(Math.random() * 3);
+    const rules = { ...NO_RULES };
+    for (const key of keys.slice(0, count)) rules[key] = true;
+    this.rules.set(rules);
+    this.saveSetup();
+  }
+
+  setAllRules(on: boolean): void {
+    const rules = { ...NO_RULES };
+    for (const key of RULE_KEYS) rules[key] = on;
+    this.rules.set(rules);
+    this.saveSetup();
+  }
+
+  start(): void {
+    this.leaveRoom();
+    this.seed = Math.floor(Math.random() * 0xffffffff);
+    this.state.set(initialState(this.rules(), this.seed));
+    this.moves.set([]);
+    this.clearSelection();
+    this.thinking.set(false);
+    this.screen.set('game');
+  }
+
+  backToSetup(): void {
+    if (this.aiTimer) clearTimeout(this.aiTimer);
+    this.leaveRoom();
+    this.thinking.set(false);
+    this.state.set(null);
+    this.screen.set('setup');
+  }
+
+  // ── Playing ──────────────────────────────────────────────────────────────────────────────────
+
+  private clearSelection(): void {
+    this.selected.set(null);
+    this.dropKind.set(null);
+    this.promo.set(null);
+  }
+
+  clickSquare(s: number): void {
+    const state = this.state();
+    if (!state || !this.canAct()) return;
+    const moves = this.options().get(s);
+    if (moves) {
+      if (moves.length > 1) this.promo.set({ from: moves[0].from, to: s });
+      else this.playMove(moves[0]);
+      return;
+    }
+    const piece = state.board[s];
+    if (piece && piece.c === state.turn && this.selected() !== s) {
+      this.dropKind.set(null);
+      this.selected.set(s);
+    } else {
+      this.clearSelection();
+    }
+  }
+
+  clickHand(color: Color, kind: number): void {
+    const state = this.state();
+    if (!state || !this.canAct() || state.turn !== color) return;
+    this.selected.set(null);
+    this.dropKind.set(this.dropKind() === kind ? null : kind);
+  }
+
+  choosePromo(kind: number): void {
+    const pending = this.promo();
+    if (!pending) return;
+    const move = this.legal().find(
+      (m) => m.from === pending.from && m.to === pending.to && m.promo === kind,
+    );
+    if (move) this.playMove(move);
+  }
+
+  cancelPromo(): void {
+    this.promo.set(null);
+  }
+
+  private playMove(move: Move): void {
+    const state = this.state();
+    if (!state) return;
+    const next = play(state, move);
+    const text = moveToString(move);
+    const count = this.roomLength;
+    this.state.set(next);
+    this.moves.update((list) => [...list, text]);
+    this.clearSelection();
+
+    if (this.mode() === 'online') {
+      // Shown at once, but the room document decides: the next snapshot replaces all of this.
+      this.sending.set(true);
+      this.rooms
+        .sendMove(this.code(), count, text, !!next.winner)
+        .then((ok) => {
+          if (!ok) this.applyRoom(this.room());
+        })
+        .catch((e) => {
+          this.error.set(this.describeError(e));
+          this.applyRoom(this.room());
+        })
+        .finally(() => this.sending.set(false));
+    } else if (this.mode() === 'computer') {
+      this.maybeComputerMove();
+    }
+  }
+
+  private maybeComputerMove(): void {
+    const state = this.state();
+    if (!state || state.winner || state.turn !== 'b' || this.mode() !== 'computer') return;
+    this.thinking.set(true);
+    // A short pause so the player's own move is drawn before the search ties up the page.
+    this.aiTimer = setTimeout(() => {
+      const current = this.state();
+      if (!current || current.winner || current.turn !== 'b') {
+        this.thinking.set(false);
+        return;
+      }
+      const { ms, depth } = LEVELS[this.level()];
+      const move = chooseMove(current, ms, depth);
+      if (!move) {
+        this.thinking.set(false);
+        return;
+      }
+      this.state.set(play(current, move));
+      this.moves.update((list) => [...list, moveToString(move)]);
+      this.thinking.set(false);
+      this.maybeComputerMove(); // a frenzy turn has a second move
+    }, 350);
+  }
+
+  resign(): void {
+    const side = this.mySide();
+    if (this.mode() !== 'online' || !side || this.winner()) return;
+    this.rooms.resign(this.code(), side).catch((e) => this.error.set(this.describeError(e)));
+  }
+
+  // ── Online ───────────────────────────────────────────────────────────────────────────────────
+
+  private describeError(e: unknown): string {
+    const code = (e as { code?: string })?.code ?? '';
+    if (code === 'permission-denied') {
+      return 'The room server refused the request. The Firestore rules for Crazy Chess rooms may not be deployed yet.';
+    }
+    if (code === 'unavailable') return "Can't reach the room server. Check your connection.";
+    return 'Something went wrong. Please try again.';
+  }
+
+  async createRoom(): Promise<void> {
+    if (this.busy()) return;
+    this.busy.set(true);
+    this.error.set('');
+    try {
+      const seed = Math.floor(Math.random() * 0xffffffff);
+      const code = await this.rooms.create(this.rules(), seed);
+      this.enterRoom(code);
+    } catch (e) {
+      this.error.set(this.describeError(e));
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  async joinRoom(raw: string = this.joinCode()): Promise<void> {
+    if (this.busy()) return;
+    const code = normalizeRoomKey(raw);
+    if (code.length !== 6) {
+      this.error.set('Room codes are 6 characters.');
+      return;
+    }
+    this.busy.set(true);
+    this.error.set('');
+    this.mode.set('online');
+    try {
+      const result = await this.rooms.join(code);
+      if (result === 'ok') this.enterRoom(code);
+      else this.error.set(result === 'full' ? 'That game already has two players.' : `No room with the code ${code}.`);
+    } catch (e) {
+      this.error.set(this.describeError(e));
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  /** Come back to a game left open in this browser, if it is still going and we are in it. */
+  private async resumeRoom(code: string): Promise<void> {
+    try {
+      const room = await this.rooms.exists(code);
+      if (room && room.status !== 'over' && this.rooms.sideIn(room)) {
+        this.mode.set('online');
+        this.enterRoom(code);
+        return;
+      }
+    } catch {
+      // Offline or refused: stay on the setup screen.
+    }
+    localStorage.removeItem('crazychess_room');
+  }
+
+  private enterRoom(code: string): void {
+    this.code.set(code);
+    this.room.set(null);
+    this.clearSelection();
+    localStorage.setItem('crazychess_room', code);
+    this.rooms.watch(
+      code,
+      (room) => {
+        if (!room) {
+          this.error.set('The room was closed.');
+          this.backToSetup();
+          return;
+        }
+        this.applyRoom(room);
+        this.screen.set('game');
+      },
+      (e) => this.error.set(this.describeError(e)),
+    );
+  }
+
+  /** Rebuild everything from the room document. */
+  private applyRoom(room: ChessRoom | null): void {
+    if (!room) return;
+    this.room.set(room);
+    // Entries that aren't legal moves are passed over, the same way on every client.
+    const rebuilt = replayLenient(room.rules, room.seed, room.moves ?? []);
+    // Keep a selection only while it is still our move in the same position.
+    if (rebuilt.played.length !== this.moves().length) this.clearSelection();
+    this.state.set(rebuilt.state);
+    this.moves.set(rebuilt.played);
+    this.roomLength = (room.moves ?? []).length;
+    if (room.status === 'over') localStorage.removeItem('crazychess_room');
+  }
+
+  private leaveRoom(): void {
+    this.rooms.stop();
+    this.code.set('');
+    this.room.set(null);
+    this.sending.set(false);
+    localStorage.removeItem('crazychess_room');
+  }
+
+  async copyLink(): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(this.shareLink());
+      this.copied.set(true);
+      setTimeout(() => this.copied.set(false), 1500);
+    } catch {
+      // No clipboard access: the link is on screen to copy by hand.
+    }
+  }
+}

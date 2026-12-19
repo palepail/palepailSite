@@ -167,5 +167,51 @@ service cloud.firestore {
         allow delete: if name == 'turn';
       }
     }
+
+    // Crazy Chess online rooms: one document per game, holding the rules, the two players and
+    // the list of moves. Clients rebuild the board by replaying that list (and refuse a list
+    // with an illegal move in it), so these rules only have to keep the document's shape, stop
+    // the setup being changed after the fact, and let the move list grow one move at a time.
+    // There is no sign-in, so anyone who knows a room's code can still write to it.
+    match /CrazyChessRooms/{room} {
+      function chessShape(d) {
+        return d.keys().hasOnly(['v', 'rules', 'seed', 'white', 'black', 'moves', 'status',
+                                 'resigned', 'createdAtMs', 'expiresAt']) &&
+               d.keys().hasAll(['v', 'rules', 'seed', 'white', 'black', 'moves', 'status',
+                                'resigned', 'createdAtMs', 'expiresAt']) &&
+               d.v == 1 &&
+               d.rules is map && d.rules.size() <= 12 &&
+               d.seed is number &&
+               d.white is string && d.white.size() > 0 && d.white.size() <= 64 &&
+               d.black is string && d.black.size() <= 64 &&
+               d.moves is list && d.moves.size() <= 700 &&
+               d.status in ['waiting', 'playing', 'over'] &&
+               d.resigned in ['', 'w', 'b'] &&
+               d.expiresAt is timestamp;
+      }
+
+      allow read: if true;
+      allow create: if room.matches('^[A-Z2-9]{6}$') &&
+                    chessShape(request.resource.data) &&
+                    request.resource.data.moves.size() == 0 &&
+                    request.resource.data.black == '' &&
+                    request.resource.data.status == 'waiting';
+      allow update: if chessShape(request.resource.data) &&
+                    request.resource.data.rules == resource.data.rules &&
+                    request.resource.data.seed == resource.data.seed &&
+                    request.resource.data.white == resource.data.white &&
+                    // The empty seat can be taken once; after that it stays taken.
+                    (request.resource.data.black == resource.data.black ||
+                     resource.data.black == '') &&
+                    // Moves are only ever added, one at a time, and never to a finished game.
+                    (request.resource.data.moves == resource.data.moves ||
+                     (resource.data.status == 'playing' &&
+                      request.resource.data.moves.size() == resource.data.moves.size() + 1 &&
+                      request.resource.data.moves[request.resource.data.moves.size() - 1] is string &&
+                      request.resource.data.moves[request.resource.data.moves.size() - 1].size() <= 5 &&
+                      (resource.data.moves.size() == 0 ||
+                       request.resource.data.moves[0:resource.data.moves.size()] == resource.data.moves))) &&
+                    (resource.data.status != 'over' || request.resource.data.status == 'over');
+    }
   }
 }

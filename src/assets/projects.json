@@ -54,6 +54,14 @@
           "status": [{ "name": "In Development" }]
         },
         {
+          "title": "Crazy Chess",
+          "description": "Chess with rules you switch on: merge pieces, drop captured ones back in, explode on capture, wrap round the board. Play the computer, a friend, or an online room",
+          "technologies": ["Angular", "TypeScript", "Firebase"],
+          "image": "/resources/images/projects/crazyChess/preview.svg",
+          "link": "/arcade/crazy-chess",
+          "status": [{ "name": "In Development" }]
+        },
+        {
           "title": "Minecraft World Map",
           "description": "Interactive 3D map of the known world on our Minecraft Bedrock server",
           "technologies": ["Angular", "BlueMap", "Chunker", "Firebase"],

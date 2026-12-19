@@ -1,0 +1,663 @@
+:host {
+  display: block;
+  --cc-ink: #241a2e;
+  --cc-paper: #fbf4e6;
+  --cc-panel: #fffaf0;
+  --cc-line: #d9c9ae;
+  --cc-light: #f1e2c3;
+  --cc-dark: #7c5a8c;
+  --cc-accent: #e0457b;
+  --cc-gold: #f2b93b;
+  --cc-good: #2f8f5b;
+  --cc-muted: #6b5d74;
+}
+
+.cc {
+  max-width: 1040px;
+  margin: 0 auto;
+  padding: 20px 16px 40px;
+  color: var(--cc-ink);
+  background: var(--cc-paper);
+  border-radius: 14px;
+  font-family: 'Segoe UI', system-ui, sans-serif;
+}
+
+/* Full-screen on a phone: fill the screen, and leave room for the close button in the corner. */
+:host-context(body.game-mode) .cc {
+  min-height: 100dvh;
+  box-sizing: border-box;
+  border-radius: 0;
+}
+
+:host-context(body.game-mode) .cc-head {
+  padding-left: 44px;
+}
+
+.cc-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.cc-head h1 {
+  margin: 0;
+  font-size: 2.1rem;
+  letter-spacing: 0.01em;
+  transform: rotate(-1.5deg);
+  transform-origin: left center;
+}
+
+.cc-back {
+  color: var(--cc-dark);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.cc-back:hover {
+  text-decoration: underline;
+}
+
+h2 {
+  margin: 20px 0 8px;
+  font-size: 1.05rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--cc-muted);
+}
+
+/* ── Buttons ─────────────────────────────────────────────────────────────── */
+
+.cc-btn {
+  padding: 9px 14px;
+  border: 2px solid var(--cc-ink);
+  border-radius: 10px;
+  background: var(--cc-panel);
+  color: var(--cc-ink);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: 0 2px 0 var(--cc-ink);
+}
+
+.cc-btn:hover:not(:disabled) {
+  background: #fff;
+}
+
+.cc-btn:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow: none;
+}
+
+.cc-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.cc-btn.cc-primary {
+  background: var(--cc-good);
+  color: #fff;
+}
+
+.cc-btn.cc-primary:hover:not(:disabled) {
+  background: #287c4e;
+}
+
+.cc-btn.cc-accent {
+  background: var(--cc-gold);
+}
+
+.cc-btn.cc-accent:hover:not(:disabled) {
+  background: #f6c75c;
+}
+
+:is(.cc-btn, .cc-seg button, .cc-sq, .cc-hand-piece, input):focus-visible {
+  outline: 3px solid var(--cc-accent);
+  outline-offset: 2px;
+}
+
+/* ── Setup ───────────────────────────────────────────────────────────────── */
+
+.cc-setup {
+  max-width: 720px;
+}
+
+.cc-lede {
+  margin: 0;
+  font-size: 1.05rem;
+  line-height: 1.5;
+}
+
+.cc-seg {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.cc-seg button {
+  flex: 1 1 150px;
+  padding: 10px 12px;
+  border: 2px solid var(--cc-ink);
+  border-radius: 10px;
+  background: var(--cc-panel);
+  color: var(--cc-ink);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.cc-seg button.on {
+  background: var(--cc-ink);
+  color: var(--cc-paper);
+}
+
+.cc-seg-small {
+  margin-top: 8px;
+}
+
+.cc-seg-small button {
+  flex: 0 1 110px;
+  padding: 6px 10px;
+}
+
+.cc-rules-head {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.cc-rules-tools {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.cc-rules-tools .cc-btn {
+  padding: 5px 12px;
+}
+
+.cc-rules {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 8px;
+}
+
+.cc-rules label {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: 10px;
+  row-gap: 2px;
+  height: 100%;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  border: 2px solid var(--cc-line);
+  border-radius: 10px;
+  background: var(--cc-panel);
+  cursor: pointer;
+}
+
+.cc-rules label.on {
+  border-color: var(--cc-ink);
+  background: #fff;
+  box-shadow: 3px 3px 0 var(--cc-gold);
+}
+
+.cc-rules input {
+  grid-row: 1 / span 2;
+  width: 20px;
+  height: 20px;
+  margin: 2px 0 0;
+  accent-color: var(--cc-accent);
+}
+
+.cc-rule-name {
+  font-weight: 700;
+}
+
+.cc-rule-text {
+  grid-column: 2;
+  font-size: 0.9rem;
+  line-height: 1.4;
+  color: var(--cc-muted);
+}
+
+.cc-start {
+  margin-top: 18px;
+  padding: 12px 28px;
+  font-size: 1.1rem;
+}
+
+.cc-online {
+  margin-top: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: 380px;
+}
+
+.cc-join {
+  display: flex;
+  gap: 8px;
+}
+
+.cc-join input {
+  flex: 1;
+  min-width: 0;
+  padding: 9px 10px;
+  border: 2px solid var(--cc-ink);
+  border-radius: 10px;
+  background: #fff;
+  color: var(--cc-ink);
+  font: inherit;
+  font-family: Consolas, 'Courier New', monospace;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+}
+
+.cc-note {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--cc-muted);
+}
+
+.cc-error,
+.cc-warning {
+  margin: 10px 0 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  font-size: 0.95rem;
+}
+
+.cc-error {
+  background: #fbdcd5;
+  color: #8a1f0b;
+}
+
+.cc-warning {
+  background: #fde9b8;
+  color: #6b4500;
+  font-weight: 600;
+}
+
+/* ── Game ────────────────────────────────────────────────────────────────── */
+
+.cc-game {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 24px;
+  align-items: flex-start;
+}
+
+.cc-table {
+  /* The board is as big as fits: the width available, or the height left after the hands. */
+  --board: min(100%, 78vh, 620px);
+  flex: 1 1 420px;
+  max-width: 620px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cc-board {
+  position: relative;
+  width: var(--board);
+  aspect-ratio: 1;
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  grid-template-rows: repeat(8, 1fr);
+  border: 3px solid var(--cc-ink);
+  border-radius: 10px;
+  overflow: hidden;
+  box-shadow: 6px 6px 0 var(--cc-ink);
+  container-type: inline-size;
+}
+
+.cc-sq {
+  position: relative;
+  padding: 0;
+  border: 0;
+  background: var(--cc-light);
+  color: inherit;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  min-height: 0;
+}
+
+.cc-sq.dark {
+  background: var(--cc-dark);
+}
+
+.cc-board.locked .cc-sq {
+  cursor: default;
+}
+
+.cc-sq.last {
+  background: #e9cf6a;
+}
+
+.cc-sq.dark.last {
+  background: #b89a45;
+}
+
+.cc-sq.sel {
+  background: var(--cc-gold);
+}
+
+.cc-sq.danger {
+  background: #e2574c;
+}
+
+/* A walled-off square: hatched, so it reads as "not a square" without relying on colour. */
+.cc-sq.blocked {
+  background:
+    repeating-linear-gradient(45deg, #2f2438 0 6px, #453552 6px 12px);
+  cursor: not-allowed;
+}
+
+/* Where the selected piece can go: a dot to move, a ring to capture, a plus-ring to merge. */
+.cc-sq.t-move::after {
+  content: '';
+  width: 28%;
+  height: 28%;
+  border-radius: 50%;
+  background: rgba(36, 26, 46, 0.45);
+}
+
+.cc-sq.t-capture::after,
+.cc-sq.t-merge::after {
+  content: '';
+  position: absolute;
+  inset: 6%;
+  border-radius: 50%;
+  border: 4px solid var(--cc-accent);
+  pointer-events: none;
+}
+
+.cc-sq.t-merge::after {
+  border-color: var(--cc-good);
+  border-style: dashed;
+}
+
+.cc-coord {
+  position: absolute;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--cc-dark);
+  pointer-events: none;
+}
+
+.cc-sq.dark .cc-coord {
+  color: var(--cc-light);
+}
+
+.cc-rank {
+  top: 3px;
+  left: 3px;
+}
+
+.cc-file {
+  right: 3px;
+  bottom: 3px;
+}
+
+.cc-piece {
+  position: relative;
+  width: 88%;
+  height: 88%;
+  display: block;
+  pointer-events: none;
+}
+
+.cc-piece > svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+svg path {
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+  paint-order: stroke;
+}
+
+.w svg path {
+  fill: #fdf8ec;
+  stroke: #241a2e;
+}
+
+.b svg path {
+  fill: #241a2e;
+  stroke: #fdf8ec;
+  stroke-width: 1.1;
+}
+
+/* A piece that must sit this turn out (the no-repeat rule). */
+.cc-piece.resting {
+  opacity: 0.45;
+}
+
+.cc-piece.resting::after {
+  content: 'z';
+  position: absolute;
+  top: 0;
+  left: 6%;
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--cc-ink);
+}
+
+/* The other kinds of a merged piece, as small tokens along the bottom. */
+.cc-badges {
+  position: absolute;
+  right: -4%;
+  bottom: -4%;
+  display: flex;
+  gap: 1px;
+}
+
+.cc-badges svg {
+  width: 3.6cqw;
+  height: 3.6cqw;
+  min-width: 14px;
+  min-height: 14px;
+  padding: 1px;
+  border-radius: 50%;
+  background: var(--cc-gold);
+  border: 1.5px solid var(--cc-ink);
+}
+
+.cc-piece.merged > svg {
+  filter: drop-shadow(0 0 2px var(--cc-gold));
+}
+
+/* ── Hands ───────────────────────────────────────────────────────────────── */
+
+.cc-hand {
+  width: var(--board);
+  min-height: 46px;
+  box-sizing: border-box;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border: 2px dashed var(--cc-line);
+  border-radius: 10px;
+  background: var(--cc-panel);
+}
+
+.cc-hand.mine {
+  border-style: solid;
+  border-color: var(--cc-ink);
+}
+
+.cc-hand-empty {
+  font-size: 0.85rem;
+  color: var(--cc-muted);
+}
+
+.cc-hand-piece {
+  position: relative;
+  width: 40px;
+  height: 40px;
+  padding: 2px;
+  border: 2px solid transparent;
+  border-radius: 8px;
+  background: var(--cc-light);
+  cursor: pointer;
+}
+
+.cc-hand-piece svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.cc-hand-piece:disabled {
+  cursor: default;
+  opacity: 0.75;
+}
+
+.cc-hand-piece.sel {
+  border-color: var(--cc-ink);
+  background: var(--cc-gold);
+}
+
+.cc-count {
+  position: absolute;
+  right: -5px;
+  bottom: -5px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--cc-ink);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+/* ── Promotion picker ────────────────────────────────────────────────────── */
+
+.cc-promo {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  background: rgba(36, 26, 46, 0.72);
+  color: #fff;
+}
+
+.cc-promo p {
+  margin: 0;
+  font-size: 1.2rem;
+  font-weight: 700;
+}
+
+.cc-promo > div {
+  display: flex;
+  gap: 10px;
+}
+
+.cc-promo .cc-hand-piece {
+  width: 60px;
+  height: 60px;
+  border-color: #fff;
+}
+
+/* ── Side panel ──────────────────────────────────────────────────────────── */
+
+.cc-side {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
+.cc-status {
+  margin: 0;
+  padding: 10px 12px;
+  border: 2px solid var(--cc-ink);
+  border-radius: 10px;
+  background: var(--cc-panel);
+  font-size: 1.1rem;
+  font-weight: 700;
+}
+
+.cc-status.over {
+  background: var(--cc-gold);
+}
+
+.cc-room {
+  margin-top: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.cc-code {
+  font-family: Consolas, 'Courier New', monospace;
+  letter-spacing: 0.15em;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--cc-ink);
+  color: var(--cc-gold);
+  user-select: all;
+}
+
+.cc-actions {
+  margin-top: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.cc-active {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 0.92rem;
+  line-height: 1.45;
+  color: var(--cc-muted);
+}
+
+.cc-active li {
+  margin-bottom: 4px;
+}
+
+.cc-active strong {
+  color: var(--cc-ink);
+}
+
+@media (max-width: 720px) {
+  .cc {
+    padding: 10px 8px 24px;
+  }
+
+  .cc-head h1 {
+    font-size: 1.6rem;
+  }
+
+  .cc-table {
+    --board: min(100%, 64vh);
+  }
+
+  .cc-game {
+    gap: 14px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cc-btn:active:not(:disabled) {
+    transform: none;
+  }
+}

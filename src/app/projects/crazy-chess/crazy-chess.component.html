@@ -1,0 +1,262 @@
+<div class="cc">
+  <header class="cc-head">
+    <h1>Crazy Chess</h1>
+    <a routerLink="/arcade" class="cc-back">← Arcade</a>
+  </header>
+
+  @if (screen() === 'setup') {
+    <section class="cc-setup">
+      <p class="cc-lede">
+        Chess with the rules of your choosing. Switch on as many as you like — they all work
+        together. You win by <strong>capturing the king</strong>: there is no check or checkmate.
+      </p>
+
+      <h2>Opponent</h2>
+      <div class="cc-seg" role="group" aria-label="Opponent">
+        <button type="button" [class.on]="mode() === 'computer'" (click)="setMode('computer')">
+          Computer
+        </button>
+        <button type="button" [class.on]="mode() === 'local'" (click)="setMode('local')">
+          Two players, one screen
+        </button>
+        <button type="button" [class.on]="mode() === 'online'" (click)="setMode('online')">
+          Online room
+        </button>
+      </div>
+
+      @if (mode() === 'computer') {
+        <div class="cc-seg cc-seg-small" role="group" aria-label="Computer strength">
+          <button type="button" [class.on]="level() === 'easy'" (click)="setLevel('easy')">Easy</button>
+          <button type="button" [class.on]="level() === 'normal'" (click)="setLevel('normal')">
+            Normal
+          </button>
+          <button type="button" [class.on]="level() === 'hard'" (click)="setLevel('hard')">Hard</button>
+        </div>
+      }
+
+      <div class="cc-rules-head">
+        <h2>Rules</h2>
+        <div class="cc-rules-tools">
+          <button type="button" class="cc-btn cc-accent" (click)="randomRules()">Random</button>
+          <button type="button" class="cc-btn" (click)="setAllRules(true)">All</button>
+          <button type="button" class="cc-btn" (click)="setAllRules(false)">None</button>
+        </div>
+      </div>
+      <ul class="cc-rules">
+        @for (rule of ruleInfo; track rule.key) {
+          <li>
+            <label [class.on]="rules()[rule.key]">
+              <input
+                type="checkbox"
+                [checked]="rules()[rule.key]"
+                (change)="toggleRule(rule.key)"
+              />
+              <span class="cc-rule-name">{{ rule.name }}</span>
+              <span class="cc-rule-text">{{ rule.text }}</span>
+            </label>
+          </li>
+        }
+      </ul>
+
+      @if (mode() === 'online') {
+        <div class="cc-online">
+          <button type="button" class="cc-btn cc-primary" [disabled]="busy()" (click)="createRoom()">
+            Create a room with these rules
+          </button>
+          <div class="cc-join">
+            <input
+              type="text"
+              maxlength="6"
+              placeholder="Room code"
+              aria-label="Room code"
+              autocapitalize="characters"
+              autocomplete="off"
+              spellcheck="false"
+              [value]="joinCode()"
+              (input)="joinCode.set($any($event.target).value)"
+              (keydown.enter)="joinRoom()"
+            />
+            <button type="button" class="cc-btn" [disabled]="busy()" (click)="joinRoom()">Join</button>
+          </div>
+          <p class="cc-note">Joining a room uses the rules its creator picked.</p>
+        </div>
+      } @else {
+        <button type="button" class="cc-btn cc-primary cc-start" (click)="start()">Start game</button>
+      }
+      @if (error()) {
+        <p class="cc-error" role="alert">{{ error() }}</p>
+      }
+    </section>
+  } @else {
+    <section class="cc-game">
+      <div class="cc-table">
+        @if (hands(); as h) {
+          <div class="cc-hand" [class.mine]="h.top.mine" [attr.aria-label]="sideName(h.top.color) + ' hand'">
+            @for (p of h.top.pieces; track p.kind) {
+              <button
+                type="button"
+                class="cc-hand-piece"
+                [class.w]="h.top.color === 'w'"
+                [class.b]="h.top.color === 'b'"
+                [class.sel]="h.top.mine && dropKind() === p.kind"
+                [disabled]="!h.top.mine"
+                [attr.aria-label]="'Place a ' + kindName[p.kind]"
+                (click)="clickHand(h.top.color, p.kind)"
+              >
+                <svg viewBox="0 0 45 45" aria-hidden="true"><path [attr.d]="paths[p.kind]" /></svg>
+                @if (p.count > 1) {
+                  <span class="cc-count">×{{ p.count }}</span>
+                }
+              </button>
+            } @empty {
+              <span class="cc-hand-empty">{{ sideName(h.top.color) }}'s hand is empty</span>
+            }
+          </div>
+        }
+
+        <div class="cc-board" [class.locked]="!canAct()" role="grid" aria-label="Chess board">
+          @for (cell of cells(); track cell.sq) {
+            <button
+              type="button"
+              class="cc-sq"
+              [class.dark]="cell.dark"
+              [class.blocked]="cell.blocked"
+              [class.sel]="cell.selected"
+              [class.last]="cell.last"
+              [class.danger]="cell.danger"
+              [class.t-move]="cell.target === 'move'"
+              [class.t-capture]="cell.target === 'capture'"
+              [class.t-merge]="cell.target === 'merge'"
+              [attr.aria-label]="cell.blocked ? 'Blocked square' : cell.label || 'Empty square'"
+              (click)="clickSquare(cell.sq)"
+            >
+              @if (cell.rank) {
+                <span class="cc-coord cc-rank">{{ cell.rank }}</span>
+              }
+              @if (cell.file) {
+                <span class="cc-coord cc-file">{{ cell.file }}</span>
+              }
+              @if (cell.kinds.length) {
+                <span
+                  class="cc-piece"
+                  [class.w]="cell.color === 'w'"
+                  [class.b]="cell.color === 'b'"
+                  [class.resting]="cell.resting"
+                  [class.merged]="cell.kinds.length > 1"
+                >
+                  <svg viewBox="0 0 45 45" aria-hidden="true">
+                    <path [attr.d]="paths[cell.kinds[0]]" />
+                  </svg>
+                  @if (cell.kinds.length > 1) {
+                    <span class="cc-badges">
+                      @for (kind of cell.kinds.slice(1); track kind) {
+                        <svg viewBox="0 0 45 45" aria-hidden="true">
+                          <path [attr.d]="paths[kind]" />
+                        </svg>
+                      }
+                    </span>
+                  }
+                </span>
+              }
+            </button>
+          }
+
+          @if (promo()) {
+            <div class="cc-promo" role="dialog" aria-label="Choose a promotion">
+              <p>Promote to</p>
+              <div>
+                @for (kind of promoKinds; track kind) {
+                  <button
+                    type="button"
+                    class="cc-hand-piece"
+                    [class.w]="state()?.turn === 'w'"
+                    [class.b]="state()?.turn === 'b'"
+                    [attr.aria-label]="kindName[kind]"
+                    (click)="choosePromo(kind)"
+                  >
+                    <svg viewBox="0 0 45 45" aria-hidden="true"><path [attr.d]="paths[kind]" /></svg>
+                  </button>
+                }
+              </div>
+              <button type="button" class="cc-btn" (click)="cancelPromo()">Cancel</button>
+            </div>
+          }
+        </div>
+
+        @if (hands(); as h) {
+          <div class="cc-hand" [class.mine]="h.bottom.mine" [attr.aria-label]="sideName(h.bottom.color) + ' hand'">
+            @for (p of h.bottom.pieces; track p.kind) {
+              <button
+                type="button"
+                class="cc-hand-piece"
+                [class.w]="h.bottom.color === 'w'"
+                [class.b]="h.bottom.color === 'b'"
+                [class.sel]="h.bottom.mine && dropKind() === p.kind"
+                [disabled]="!h.bottom.mine"
+                [attr.aria-label]="'Place a ' + kindName[p.kind]"
+                (click)="clickHand(h.bottom.color, p.kind)"
+              >
+                <svg viewBox="0 0 45 45" aria-hidden="true"><path [attr.d]="paths[p.kind]" /></svg>
+                @if (p.count > 1) {
+                  <span class="cc-count">×{{ p.count }}</span>
+                }
+              </button>
+            } @empty {
+              <span class="cc-hand-empty">{{ sideName(h.bottom.color) }}'s hand is empty</span>
+            }
+          </div>
+        }
+      </div>
+
+      <aside class="cc-side">
+        <p class="cc-status" [class.over]="winner()" role="status">{{ status() }}</p>
+        @if (warning()) {
+          <p class="cc-warning" role="alert">{{ warning() }}</p>
+        }
+        @if (error()) {
+          <p class="cc-error" role="alert">{{ error() }}</p>
+        }
+
+        @if (mode() === 'online' && code()) {
+          <div class="cc-room">
+            <span
+              >Room <strong class="cc-code">{{ code() }}</strong></span
+            >
+            @if (mySide(); as side) {
+              <span>You are {{ sideName(side) }}</span>
+            }
+            @if (room()?.status === 'waiting') {
+              <button type="button" class="cc-btn" (click)="copyLink()">
+                {{ copied() ? 'Copied' : 'Copy invite link' }}
+              </button>
+            }
+          </div>
+        }
+
+        <div class="cc-actions">
+          @if (mode() === 'online') {
+            @if (!winner() && room()?.status === 'playing' && mySide()) {
+              <button type="button" class="cc-btn" (click)="resign()">Resign</button>
+            }
+            <button type="button" class="cc-btn" (click)="backToSetup()">Leave</button>
+          } @else {
+            <button type="button" class="cc-btn cc-primary" (click)="start()">New game</button>
+            <button type="button" class="cc-btn" (click)="backToSetup()">Change rules</button>
+          }
+        </div>
+
+        <h2>Rules in play</h2>
+        <ul class="cc-active">
+          <li><strong>Win</strong> by capturing the king.</li>
+          @for (rule of activeRules(); track rule.key) {
+            <li>
+              <strong>{{ rule.name }}.</strong> {{ rule.text }}
+            </li>
+          } @empty {
+            <li>Otherwise plain chess.</li>
+          }
+        </ul>
+      </aside>
+    </section>
+  }
+</div>
