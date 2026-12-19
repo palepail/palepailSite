@@ -5,6 +5,7 @@
 // what to show from which pieces (by id) moved, changed, vanished or appeared.
 
 import * as THREE from 'three';
+import type { Sfx } from '../audio';
 import {
   B,
   Color,
@@ -80,6 +81,8 @@ export class ChessView3D {
   /** Animations run faster than real time when moves are queuing up. */
   speed = 1;
   onSquare: (square: number) => void = () => {};
+  /** Called at the moment something should be heard. */
+  sfx: (name: Sfx) => void = () => {};
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
@@ -440,6 +443,7 @@ export class ChessView3D {
       case N: {
         // A great leap, landing on top of them.
         const from = home.clone();
+        this.sfx('hop');
         await this.tween(0.55, (t) => {
           g.position.lerpVectors(from, target, ease(t));
           g.position.y = Math.sin(Math.PI * t) * (1.6 + distance * 0.12);
@@ -447,6 +451,7 @@ export class ChessView3D {
         });
         g.rotation.x = 0;
         this.shake = 0.12;
+        this.sfx('stomp');
         this.shockwave(target, 0xffffff, 1.4, 0.4);
         await all((v) => this.squash(v));
         break;
@@ -455,6 +460,7 @@ export class ChessView3D {
         // Stays where it is and sends a bolt down the line.
         await this.tween(0.25, (t) => (g.position.y = Math.sin(Math.PI * t) * 0.18));
         const bolt = this.glow(0xb9a4ff, 0.14);
+        this.sfx('bolt');
         const start = home.clone().setY(PIECE_HEIGHT[B]);
         const end = target.clone().setY(0.5);
         await this.tween(Math.min(0.5, 0.12 + distance * 0.05), (t) => {
@@ -463,6 +469,7 @@ export class ChessView3D {
         });
         this.drop(bolt);
         this.shockwave(target, 0xb9a4ff, 1.2, 0.4);
+        this.sfx('fizz');
         await all((v) => this.dissolve(v));
         await this.travel(g, target, Math.min(0.6, 0.25 + distance * 0.06), 0.1);
         break;
@@ -476,6 +483,7 @@ export class ChessView3D {
         });
         await hit;
         this.shake = 0.16;
+        this.sfx('ram');
         this.sparkle(target, 0xffffff, 10, 1);
         await all((v) => this.launch(v, home));
         break;
@@ -484,12 +492,14 @@ export class ChessView3D {
         // Glides up and spins, and they come apart.
         await this.travel(g, near, Math.min(0.5, 0.22 + distance * 0.05), 0.05);
         const yaw = g.rotation.y;
+        this.sfx('whoosh');
         const spin = this.tween(0.5, (t) => {
           g.rotation.y = yaw + easeOut(t) * Math.PI * 4;
           g.position.y = Math.sin(Math.PI * t) * 0.25;
         });
         await this.wait(0.22);
         this.shockwave(near, GOLD, 2.0, 0.5);
+        this.sfx('shatter');
         await Promise.all([spin, all((v) => this.shatter(v))]);
         g.rotation.y = yaw;
         await this.travel(g, target, 0.22, 0.05);
@@ -511,6 +521,7 @@ export class ChessView3D {
         await this.tween(0.2, (t) => pivot.quaternion.setFromAxisAngle(axis, -easeOut(t) * 0.7));
         await this.tween(0.13, (t) => pivot.quaternion.setFromAxisAngle(axis, -0.7 + easeIn(t) * 2.3));
         this.shake = 0.2;
+        this.sfx('smash');
         this.shockwave(target, GOLD, 1.5, 0.4);
         await all((v) => this.squash(v));
         this.effects.remove(pivot);
@@ -524,6 +535,7 @@ export class ChessView3D {
         await this.travel(g, near, Math.min(0.4, 0.2 + distance * 0.08), 0.15);
         await this.tween(0.09, (t) => g.position.copy(near).addScaledVector(toward, easeOut(t) * 0.3));
         this.sparkle(target, 0xffffff, 6, 0.6);
+        this.sfx('jab');
         await Promise.all([
           all((v) => this.topple(v, near)),
           this.tween(0.12, (t) => g.position.copy(near).addScaledVector(toward, 0.3 * (1 - t))),
@@ -551,6 +563,7 @@ export class ChessView3D {
         const figure = this.makeFigure(entry.piece, after.rules.lives);
         const land = standing(entry.sq, entry.index, entry.count);
         figure.group.position.copy(land).setY(6);
+        this.sfx('fall');
         await this.tween(0.4, (t) => (figure.group.position.y = 6 * (1 - easeIn(t))));
         this.shockwave(land, 0xffffff, 1.1, 0.35);
         await this.tween(0.16, (t) => (figure.group.position.y = Math.sin(Math.PI * t) * 0.12));
@@ -585,6 +598,7 @@ export class ChessView3D {
         const flash = this.glow(0xffd27a, 0.3);
         flash.position.copy(target).setY(0.4);
         this.shake = 0.35;
+        this.sfx('boom');
         this.shockwave(target, 0xff8a3c, 3.4, 0.6);
         this.sparkle(target, 0xff8a3c, 26, 1.6);
         const blown: Figure[] = [];
@@ -624,26 +638,37 @@ export class ChessView3D {
           if (where.distanceTo(f.group.position) > 0.6) moving.push(this.travel(f.group, where, 0.45, 0.5));
         }
       }
+      if (knight) this.sfx('hop');
       await Promise.all(moving);
+      this.sfx('move');
       // Merged into the piece that was there: that one is drawn in, with a flash.
       const absorbed = before.board[move.to].filter((p) => !afterIds.has(p.id));
       for (const p of absorbed) {
         const f = this.figures.get(p.id);
         if (f) this.removeFigure(f.id);
       }
-      if (absorbed.length > 0) this.shockwave(land, GOLD, 1.3, 0.4);
+      if (absorbed.length > 0) {
+        this.shockwave(land, GOLD, 1.3, 0.4);
+        this.sfx('merge');
+      }
     }
 
     // Promotion, upgrade or merge: a spin before the new shape appears.
     const later = afterIds.get(piece.id);
+    const merged = captured < 0 && before.board[move.to].some((p) => !afterIds.has(p.id));
     if (later && later.piece.k !== mover.kinds && this.figures.has(piece.id)) {
       const g = mover.group;
+      if (!merged) this.sfx('promote');
       const yaw = g.rotation.y;
       await this.tween(0.35, (t) => {
         g.rotation.y = yaw + easeIn(t) * Math.PI * 4;
         g.scale.setScalar(g.scale.x * (1 - t * 0.12));
       });
     }
+    // Anything that died with a life to spare is about to reappear at home.
+    const back = before.board.some((cell) => cell.some((p) => !p.spent && !!afterIds.get(p.id)?.piece.spent));
+    if (back) this.sfx('respawn');
+    if (before.blocked.some((b, s) => b !== after.blocked[s])) this.sfx('walls');
     this.sync(after, true);
     await this.wait(0.12);
   }

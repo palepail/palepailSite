@@ -14,6 +14,7 @@ import {
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { normalizeRoomKey } from '../room-code';
 import { chooseMove } from './ai';
+import { ChessAudio } from './audio';
 import { ChessRoom, CrazyChessRooms } from './crazy-chess-rooms.service';
 import {
   Color,
@@ -173,6 +174,9 @@ export class CrazyChessComponent implements OnInit, OnDestroy {
   readonly sending = signal(false);
   readonly copied = signal(false);
 
+  private readonly audio = new ChessAudio();
+  readonly sound = signal(true);
+
   /** The animated 3D board, or the flat one. */
   readonly view = signal<'3d' | '2d'>('3d');
   /** A move is being acted out on the 3D board; clicks wait until it has finished. */
@@ -184,6 +188,8 @@ export class CrazyChessComponent implements OnInit, OnDestroy {
   private shown: { state: State; moves: string[] } | null = null;
   private queue: Promise<void> = Promise.resolve();
   private queued = 0;
+  private heardWinner: Color | 'draw' | null = null;
+  private heardWarning = '';
 
   private aiTimer: ReturnType<typeof setTimeout> | null = null;
   /** How many entries the room's move list has, including any that were passed over. */
@@ -403,6 +409,30 @@ export class CrazyChessComponent implements OnInit, OnDestroy {
       const flipped = this.flipped();
       untracked(() => this.present(state, moves, flipped));
     });
+    // The end of the game, and a king coming under attack, are heard on either board.
+    effect(() => {
+      const winner = this.winner();
+      const busy = this.animating();
+      untracked(() => {
+        if (busy || winner === this.heardWinner) return;
+        this.heardWinner = winner;
+        if (!winner) return;
+        if (winner === 'draw') this.audio.play('draw');
+        else {
+          const mine = this.mode() === 'online' ? this.mySide() : this.mode() === 'computer' ? 'w' : winner;
+          this.audio.play(winner === mine ? 'win' : 'lose');
+        }
+      });
+    });
+    effect(() => {
+      const warning = this.warning();
+      const busy = this.animating();
+      untracked(() => {
+        if (busy || warning === this.heardWarning) return;
+        this.heardWarning = warning;
+        if (warning) this.audio.play('warn');
+      });
+    });
     effect(() => {
       const cells = this.cells();
       const selected = this.selected();
@@ -446,6 +476,7 @@ export class CrazyChessComponent implements OnInit, OnDestroy {
     }
     this.view3d = view;
     view.onSquare = (square) => this.clickSquare(square);
+    view.sfx = (name) => this.audio.play(name);
     const fit = () => {
       const width = canvas.clientWidth;
       if (width > 0) view.setSize(width, Math.round(width * 0.9));
@@ -460,6 +491,7 @@ export class CrazyChessComponent implements OnInit, OnDestroy {
   private present(state: State | null, moves: string[], flipped: boolean): void {
     const view = this.view3d;
     if (!view || !state) {
+      if (state && this.view() === '2d') this.flatSound(state, moves);
       this.shown = null;
       return;
     }
@@ -506,6 +538,29 @@ export class CrazyChessComponent implements OnInit, OnDestroy {
     }
   }
 
+  private flat: { state: State; count: number } | null = null;
+
+  /** Sounds for the flat board: one per move, picked from what the move did. */
+  private flatSound(state: State, moves: string[]): void {
+    const last = this.flat;
+    this.flat = { state, count: moves.length };
+    if (!last || moves.length !== last.count + 1) return;
+    const move = parseMove(moves[moves.length - 1]);
+    if (!move) return;
+    const pieces = (s: State) => s.board.reduce((n, cell) => n + cell.length, 0);
+    if (move.drop) this.audio.play('fall');
+    else if (captureSquare(last.state, move) >= 0) this.audio.play(state.rules.atomic ? 'boom' : 'jab');
+    else if (pieces(state) < pieces(last.state)) this.audio.play('merge');
+    else this.audio.play('move');
+  }
+
+  toggleSound(): void {
+    this.sound.update((on) => !on);
+    this.audio.muted = !this.sound();
+    this.saveSetup();
+    if (this.sound()) this.audio.play('select');
+  }
+
   setView(view: '3d' | '2d'): void {
     this.view.set(view);
     this.saveSetup();
@@ -520,6 +575,7 @@ export class CrazyChessComponent implements OnInit, OnDestroy {
         mode?: Mode;
         level?: Level;
         view?: string;
+        sound?: boolean;
       } | null;
       if (saved?.rules) {
         const rules = { ...NO_RULES };
@@ -529,6 +585,10 @@ export class CrazyChessComponent implements OnInit, OnDestroy {
       if (saved?.mode && ['computer', 'local', 'online'].includes(saved.mode)) this.mode.set(saved.mode);
       if (saved?.level && saved.level in LEVELS) this.level.set(saved.level);
       if (saved?.view === '2d' || saved?.view === '3d') this.view.set(saved.view);
+      if (saved?.sound === false) {
+        this.sound.set(false);
+        this.audio.muted = true;
+      }
     } catch {
       // A damaged save just means the defaults.
     }
@@ -544,6 +604,7 @@ export class CrazyChessComponent implements OnInit, OnDestroy {
     this.resizer?.disconnect();
     this.view3d?.dispose();
     this.view3d = null;
+    this.audio.dispose();
     this.rooms.stop();
     if (this.aiTimer) clearTimeout(this.aiTimer);
   }
@@ -556,6 +617,7 @@ export class CrazyChessComponent implements OnInit, OnDestroy {
         mode: this.mode(),
         level: this.level(),
         view: this.view(),
+        sound: this.sound(),
       }),
     );
   }
@@ -637,6 +699,7 @@ export class CrazyChessComponent implements OnInit, OnDestroy {
       // First click takes the top piece of a shared square; clicking again takes the other.
       const current = this.selected();
       this.dropKind.set(null);
+      this.audio.play('select');
       if (current?.sq !== s) this.selected.set({ sq: s, i: cell.length - 1 });
       else if (cell.length > 1) this.selected.set({ sq: s, i: current.i === 0 ? 1 : 0 });
       else this.selected.set(null);
@@ -649,6 +712,7 @@ export class CrazyChessComponent implements OnInit, OnDestroy {
     const state = this.state();
     if (!state || !this.canAct() || state.turn !== color) return;
     this.selected.set(null);
+    this.audio.play('select');
     this.dropKind.set(this.dropKind() === kind ? null : kind);
   }
 

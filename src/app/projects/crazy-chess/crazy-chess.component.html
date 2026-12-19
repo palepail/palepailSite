@@ -273,6 +273,9 @@
           <button type="button" class="cc-btn" (click)="setView(view() === '3d' ? '2d' : '3d')">
             {{ view() === '3d' ? 'Flat board' : '3D board' }}
           </button>
+          <button type="button" class="cc-btn" [attr.aria-pressed]="sound()" (click)="toggleSound()">
+            {{ sound() ? 'Sound on' : 'Sound off' }}
+          </button>
         </div>
 
         <h2>Rules in play</h2>
