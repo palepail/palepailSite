@@ -24,6 +24,7 @@ import {
   GhostSnapshot,
   HeroDef,
   ItemDef,
+  Rot,
   Rng,
   RunState,
   STATUS_IDS,
@@ -61,8 +62,10 @@ import {
   finishFight,
   findSpot,
   isBossRound,
+  itemArea,
   itemDims,
   newRun,
+  nextRot,
   occupancy,
   place,
   reroll,
@@ -70,6 +73,8 @@ import {
   sell,
   sellValue,
   setProgress,
+  shapeCells,
+  orientations,
   snapshot,
   stash,
   toggleFreeze,
@@ -86,12 +91,26 @@ import { EmberwickService, Profile } from './emberwick.service';
 type Screen = 'title' | 'heroes' | 'shop' | 'battle' | 'boon' | 'over';
 type FightPhase = 'intro' | 'running' | 'ending' | 'result';
 
+/** How an item's footprint is drawn. */
+interface Foot {
+  shaped: boolean;
+  w: number;
+  h: number;
+  /** CSS clip-path cutting the bounding box down to the shape, or null for a rectangle. */
+  clip: string | null;
+  /** The outline as SVG polygon points, in cells. */
+  points: string;
+  /** The cell the icon sits on. */
+  ix: number;
+  iy: number;
+}
+
 interface Drag {
   from: 'shop' | 'pack' | 'bench';
   id: string;
   uid: number;
   key: number;
-  rot: boolean;
+  rot: Rot;
   startX: number;
   startY: number;
   px: number;
@@ -401,8 +420,60 @@ export class EmberwickComponent implements AfterViewInit, OnDestroy {
   itemAccent(def: ItemDef): string {
     return this.setColor(def.sets[0]);
   }
-  dims(id: string, rot: boolean): [number, number] {
+  dims(id: string, rot: Rot): [number, number] {
     return itemDims(id, rot);
+  }
+
+  private readonly feet = new Map<string, Foot>();
+
+  /** How to draw an item's footprint as turned: its outline, and the cell its icon sits on. */
+  foot(id: string, rot: Rot = 0): Foot {
+    const [w, h] = itemDims(id, rot);
+    const cells = shapeCells(id, rot);
+    const key = id + ':' + w + 'x' + h + ':' + cells.map((c) => c.join(',')).join(' ');
+    let foot = this.feet.get(key);
+    if (foot) return foot;
+    const shaped = cells.length < w * h;
+    const filled = new Set(cells.map(([x, y]) => x + ',' + y));
+    // Walk the outside edge clockwise: every cell side that has no neighbour is part of it.
+    const next = new Map<string, [number, number]>();
+    for (const [x, y] of cells) {
+      if (!filled.has(x + ',' + (y - 1))) next.set(x + ',' + y, [x + 1, y]);
+      if (!filled.has(x + 1 + ',' + y)) next.set(x + 1 + ',' + y, [x + 1, y + 1]);
+      if (!filled.has(x + ',' + (y + 1))) next.set(x + 1 + ',' + (y + 1), [x, y + 1]);
+      if (!filled.has(x - 1 + ',' + y)) next.set(x + ',' + (y + 1), [x, y]);
+    }
+    const pts: [number, number][] = [];
+    let at: [number, number] | undefined = cells[0] ? [cells[0][0], cells[0][1]] : undefined;
+    while (at && pts.length <= next.size) {
+      pts.push(at);
+      at = next.get(at[0] + ',' + at[1]);
+      if (at && at[0] === pts[0][0] && at[1] === pts[0][1]) break;
+    }
+    // The icon sits on the cell nearest the middle of the shape.
+    const mx = cells.reduce((s, c) => s + c[0], 0) / cells.length;
+    const my = cells.reduce((s, c) => s + c[1], 0) / cells.length;
+    const home = [...cells].sort((a, b) => Math.hypot(a[0] - mx, a[1] - my) - Math.hypot(b[0] - mx, b[1] - my))[0] ?? [0, 0];
+    foot = {
+      shaped,
+      w,
+      h,
+      clip: shaped ? 'polygon(' + pts.map(([x, y]) => (x / w) * 100 + '% ' + (y / h) * 100 + '%').join(', ') + ')' : null,
+      points: pts.map(([x, y]) => x + ',' + y).join(' '),
+      ix: home[0],
+      iy: home[1],
+    };
+    this.feet.set(key, foot);
+    return foot;
+  }
+
+  /** "1×2" for a bar, "3 cells" for anything that is not a rectangle. */
+  footprintText(def: ItemDef): string {
+    return def.shape ? itemArea(def.id) + ' cells' : def.size[0] + '×' + def.size[1];
+  }
+
+  canTurn(id: string): boolean {
+    return orientations(id).length > 1;
   }
   sellPrice(id: string, uid = -1): number {
     return sellValue(id, uid >= 0 ? this.lvlOf(uid) : 1);
@@ -798,7 +869,7 @@ export class EmberwickComponent implements AfterViewInit, OnDestroy {
     this.afterChange();
   }
 
-  buyOffer(key: number, at?: { x: number; y: number; rot: boolean }, toBench = false): void {
+  buyOffer(key: number, at?: { x: number; y: number; rot: Rot }, toBench = false): void {
     const run = this.run;
     if (!run) return;
     const res = buy(run, key, at, toBench);
@@ -842,19 +913,20 @@ export class EmberwickComponent implements AfterViewInit, OnDestroy {
     const run = this.run;
     const it = run?.items.find((i) => i.uid === uid);
     if (!run || !it) return;
-    if (place(run, uid, it.x, it.y, !it.rot)) {
+    const turned = nextRot(it.id, it.rot);
+    if (place(run, uid, it.x, it.y, turned)) {
       this.sfx('rotate');
       this.afterChange();
       return;
     }
-    // Try anywhere else in the other orientation.
+    // Try anywhere else in the next orientation.
     const saved = { ...it };
     run.items = run.items.filter((i) => i.uid !== uid);
     let done = false;
     for (let y = 0; y < GRID_H && !done; y++)
       for (let x = 0; x < GRID_W && !done; x++)
-        if (canPlace(run, saved.id, x, y, !saved.rot)) {
-          run.items.push({ ...saved, x, y, rot: !saved.rot });
+        if (canPlace(run, saved.id, x, y, turned)) {
+          run.items.push({ ...saved, x, y, rot: turned });
           done = true;
         }
     if (!done) {
@@ -942,7 +1014,7 @@ export class EmberwickComponent implements AfterViewInit, OnDestroy {
     return g ? g.getBoundingClientRect().width / GRID_W : 48;
   }
 
-  dragStart(ev: PointerEvent, from: Drag['from'], id: string, uid: number, key: number, rot: boolean): void {
+  dragStart(ev: PointerEvent, from: Drag['from'], id: string, uid: number, key: number, rot: Rot): void {
     if (ev.button !== 0 || this.screen !== 'shop') return;
     this.audio.resume();
     const cell = this.cellPx();
@@ -1002,7 +1074,12 @@ export class EmberwickComponent implements AfterViewInit, OnDestroy {
     const [w, h] = itemDims(d.id, d.rot);
     const gx = Math.round((d.px - d.offX - rect.left) / d.cell);
     const gy = Math.round((d.py - d.offY - rect.top) / d.cell);
-    const inside = d.px >= rect.left - d.cell * 0.5 && d.px <= rect.right + d.cell * 0.5 && d.py >= rect.top - d.cell * 0.5 && d.py <= rect.bottom + d.cell * 0.5;
+    const under = document.elementFromPoint(d.px, d.py) as HTMLElement | null;
+    const zone = under?.closest('[data-drop]')?.getAttribute('data-drop');
+    // The backpack catches drops half a cell outside its edge, but never over the bench or the
+    // sell box, which sit right beside it.
+    const m = zone ? 0 : d.cell * 0.5;
+    const inside = d.px >= rect.left - m && d.px <= rect.right + m && d.py >= rect.top - m && d.py <= rect.bottom + m;
     if (inside) {
       // Over an item it forges or fuses with: combine instead of placing.
       const px = Math.floor((d.px - rect.left) / d.cell);
@@ -1024,7 +1101,6 @@ export class EmberwickComponent implements AfterViewInit, OnDestroy {
       for (const c of cellsOf({ id: d.id, x: d.cellX, y: d.cellY, rot: d.rot })) this.dragCells.add(c);
       return;
     }
-    const under = document.elementFromPoint(d.px, d.py) as HTMLElement | null;
     const benchUid = Number(under?.closest('[data-uid]')?.getAttribute('data-uid') ?? NaN);
     const benched = run.bench.find((b) => b.uid === benchUid);
     if (benched && benched.uid !== d.uid && combinePlan(d.id, d.lvl, benched)) {
@@ -1033,7 +1109,6 @@ export class EmberwickComponent implements AfterViewInit, OnDestroy {
       d.valid = d.from !== 'shop' || run.gold >= this.offerPrice(d.key);
       return;
     }
-    const zone = under?.closest('[data-drop]')?.getAttribute('data-drop');
     if (zone === 'sell' && d.from !== 'shop') d.over = 'sell';
     else if (zone === 'bench' && d.from !== 'bench') {
       // From the backpack: set it aside. From the shop: buy it straight onto the bench.
@@ -1081,6 +1156,12 @@ export class EmberwickComponent implements AfterViewInit, OnDestroy {
 
   private onDragCancel = (): void => this.endDrag(true);
 
+  /** Gold for the item being dragged, if it is one of yours (shop offers cannot be sold). */
+  get dragSellValue(): number | null {
+    const d = this.drag;
+    return d && d.active && d.from !== 'shop' ? sellValue(d.id, d.lvl) : null;
+  }
+
   private endDrag(refresh: boolean): void {
     document.removeEventListener('pointermove', this.onDragMove);
     document.removeEventListener('pointerup', this.onDragUp);
@@ -1093,9 +1174,8 @@ export class EmberwickComponent implements AfterViewInit, OnDestroy {
   rotateDrag(): void {
     const d = this.drag;
     if (!d || !d.active) return;
-    const def = ITEM_BY_ID[d.id];
-    if (!def || def.size[0] === def.size[1]) return;
-    d.rot = !d.rot;
+    if (!ITEM_BY_ID[d.id] || !this.canTurn(d.id)) return;
+    d.rot = nextRot(d.id, d.rot);
     d.offX = d.cell / 2;
     d.offY = d.cell / 2;
     this.sfx('rotate');

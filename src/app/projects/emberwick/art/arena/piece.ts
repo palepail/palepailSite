@@ -11,6 +11,11 @@ import type { Figurine } from '../figurines';
 import { createFigurine } from '../figurines';
 import { bounceOut, clamp, clamp01, damp, easeInOutCubic, easeOutBack, easeOutCubic, easeOutQuad, lerp, vnoise } from './util';
 
+/** How much of a weapon swing the shoulder makes; the wrist makes the rest. */
+const ARM_SHARE = 0.65;
+/** The same for an arm that hangs at the side: swung that far it would pass through the body. */
+const HANGING_ARM_SHARE = 0.25;
+
 export const STATUS_INDEX: Record<StatusId, number> = (() => {
   const out = {} as Record<StatusId, number>;
   STATUS_IDS.forEach((s, i) => {
@@ -246,6 +251,9 @@ export class Piece {
   private readonly bodyScale = new THREE.Vector3();
   private readonly headQuat: THREE.Quaternion | null;
   private readonly weaponQuat: THREE.Quaternion | null;
+  private readonly armQuat: THREE.Quaternion | null;
+  private readonly armShare: number;
+  private readonly swingScale: number;
   private readonly flameScales: THREE.Vector3[] = [];
   private readonly floatyY: number[] = [];
   private readonly wingQuats: THREE.Quaternion[] = [];
@@ -285,6 +293,11 @@ export class Piece {
     const parts = fig.parts;
     this.headQuat = parts.head ? parts.head.quaternion.clone() : null;
     this.weaponQuat = parts.weapon ? parts.weapon.quaternion.clone() : null;
+    this.armQuat = parts.arm ? parts.arm.quaternion.clone() : null;
+    // The weapon sits at the hand, inside the arm's group: its position is shoulder-to-hand.
+    const reach = parts.arm && parts.weapon ? parts.weapon.position : null;
+    this.armShare = !reach ? 0 : reach.y < -0.6 * reach.length() ? HANGING_ARM_SHARE : ARM_SHARE;
+    this.swingScale = fig.swing ?? 1;
     if (parts.flames) for (const f of parts.flames) this.flameScales.push(f.scale.clone());
     if (parts.floaty) for (const f of parts.floaty) this.floatyY.push(f.position.y);
     if (parts.wings) {
@@ -610,8 +623,17 @@ export class Piece {
       _q.setFromEuler(_e.set(0, yaw, nod));
       parts.head.quaternion.copy(this.headQuat).multiply(_q);
     }
+    // A swing comes mostly from the shoulder, with the wrist finishing it: a weapon that turned
+    // on its own while the arm stood still looked like it was not being held at all.
+    const sway = this.alive ? Math.sin(it * 1.3) * 0.025 : 0;
+    const shoulder = parts.arm && this.armQuat ? this.armShare : 0;
+    swing *= this.swingScale;
+    if (parts.arm && this.armQuat) {
+      _q.setFromEuler(_e.set(0, 0, swing * shoulder + sway));
+      parts.arm.quaternion.copy(this.armQuat).multiply(_q);
+    }
     if (parts.weapon && this.weaponQuat) {
-      _q.setFromEuler(_e.set(0, 0, swing + (this.alive ? Math.sin(it * 1.3) * 0.025 : 0)));
+      _q.setFromEuler(_e.set(0, 0, swing * (1 - shoulder) + (shoulder ? 0 : sway)));
       parts.weapon.quaternion.copy(this.weaponQuat).multiply(_q);
     }
     if (parts.flames) {

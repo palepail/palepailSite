@@ -19,6 +19,7 @@ import {
   Source,
   Stats,
   UnitBuild,
+  Rot,
 } from './types';
 import { BOONS, BOON_BY_ID, HERO_BY_ID, ITEMS, ITEM_BY_ID, SETS, SET_BY_ID, roundHpFactor } from './content';
 import { BuildProfile, MechanicSource, Mechanics, buildProfile, mechanicsOf, synergyScore } from './synergy';
@@ -76,17 +77,81 @@ export const ECON = {
 
 export const cellIndex = (x: number, y: number) => y * GRID_W + x;
 
-export function itemDims(id: string, rot: boolean): [number, number] {
-  const def = ITEM_BY_ID[id];
-  const [w, h] = def ? def.size : [1, 1];
-  return rot ? [h, w] : [w, h];
+/** Quarter turns clockwise, 0–3 (older saves stored a boolean: true is one turn). */
+export function turnsOf(rot: Rot): number {
+  if (typeof rot === 'boolean') return rot ? 1 : 0;
+  return Number.isInteger(rot) ? ((rot % 4) + 4) % 4 : 0;
 }
 
-export function cellsOf(p: { id: string; x: number; y: number; rot: boolean }): number[] {
-  const [w, h] = itemDims(p.id, p.rot);
-  const out: number[] = [];
-  for (let dy = 0; dy < h; dy++) for (let dx = 0; dx < w; dx++) out.push(cellIndex(p.x + dx, p.y + dy));
+interface Footprint {
+  w: number;
+  h: number;
+  /** Covered cells as [dx, dy] from the top-left of the bounding box. */
+  cells: [number, number][];
+  key: string;
+}
+
+const FOOTPRINTS = new Map<string, Footprint[]>();
+
+/** The item's footprint at each of the four quarter turns. */
+function footprints(id: string): Footprint[] {
+  const cached = FOOTPRINTS.get(id);
+  if (cached) return cached;
+  const def = ITEM_BY_ID[id];
+  let [w, h] = def ? def.size : [1, 1];
+  let cells: [number, number][] = [];
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (!def?.shape || def.shape[y]?.[x] === '#') cells.push([x, y]);
+  const out: Footprint[] = [];
+  for (let t = 0; t < 4; t++) {
+    const sorted = [...cells].sort((a, b) => a[1] - b[1] || a[0] - b[0]);
+    out.push({ w, h, cells: sorted, key: `${w}x${h}:${sorted.map((c) => c.join(',')).join(' ')}` });
+    // A quarter turn clockwise: (x, y) in a w×h box lands at (h - 1 - y, x) in an h×w box.
+    cells = cells.map(([x, y]) => [h - 1 - y, x]);
+    [w, h] = [h, w];
+  }
+  FOOTPRINTS.set(id, out);
   return out;
+}
+
+/** Bounding box of the item as turned, [width, height]. */
+export function itemDims(id: string, rot: Rot): [number, number] {
+  const f = footprints(id)[turnsOf(rot)];
+  return [f.w, f.h];
+}
+
+/** The cells the item covers as turned, as [dx, dy] from the top-left of its bounding box. */
+export function shapeCells(id: string, rot: Rot): readonly [number, number][] {
+  return footprints(id)[turnsOf(rot)].cells;
+}
+
+/** How many backpack cells the item takes. */
+export function itemArea(id: string): number {
+  return footprints(id)[0].cells.length;
+}
+
+/** The turns that look different from one another: one for a square, two for a bar, four for an L. */
+export function orientations(id: string): number[] {
+  const seen = new Set<string>();
+  const out: number[] = [];
+  footprints(id).forEach((f, t) => {
+    if (!seen.has(f.key)) {
+      seen.add(f.key);
+      out.push(t);
+    }
+  });
+  return out;
+}
+
+/** The next different way to turn the item. */
+export function nextRot(id: string, rot: Rot): number {
+  const all = orientations(id);
+  const key = footprints(id)[turnsOf(rot)].key;
+  const at = all.findIndex((t) => footprints(id)[t].key === key);
+  return all[(at + 1) % all.length];
+}
+
+export function cellsOf(p: { id: string; x: number; y: number; rot: Rot }): number[] {
+  return shapeCells(p.id, p.rot).map(([dx, dy]) => cellIndex(p.x + dx, p.y + dy));
 }
 
 /** cell index -> item uid for every occupied cell. */
@@ -96,33 +161,29 @@ export function occupancy(items: PlacedItem[]): Map<number, number> {
   return occ;
 }
 
-export function canPlace(run: RunState, id: string, x: number, y: number, rot: boolean, ignoreUid = -1): boolean {
+export function canPlace(run: RunState, id: string, x: number, y: number, rot: Rot, ignoreUid = -1): boolean {
   const [w, h] = itemDims(id, rot);
   if (x < 0 || y < 0 || x + w > GRID_W || y + h > GRID_H) return false;
   const occ = occupancy(run.items);
-  for (let dy = 0; dy < h; dy++) {
-    for (let dx = 0; dx < w; dx++) {
-      const c = cellIndex(x + dx, y + dy);
-      if (!run.cells[c]) return false;
-      const holder = occ.get(c);
-      if (holder !== undefined && holder !== ignoreUid) return false;
-    }
+  for (const [dx, dy] of shapeCells(id, rot)) {
+    const c = cellIndex(x + dx, y + dy);
+    if (!run.cells[c]) return false;
+    const holder = occ.get(c);
+    if (holder !== undefined && holder !== ignoreUid) return false;
   }
   return true;
 }
 
-/** First free position for an item (tries both rotations), or null. */
-export function findSpot(run: RunState, id: string): { x: number; y: number; rot: boolean } | null {
-  const def = ITEM_BY_ID[id];
-  const rots = def && def.size[0] !== def.size[1] ? [false, true] : [false];
-  for (const rot of rots)
+/** First free position for an item (tries every way of turning it), or null. */
+export function findSpot(run: RunState, id: string): { x: number; y: number; rot: number } | null {
+  for (const rot of orientations(id))
     for (let y = 0; y < GRID_H; y++)
       for (let x = 0; x < GRID_W; x++) if (canPlace(run, id, x, y, rot)) return { x, y, rot };
   return null;
 }
 
 /** Number of distinct items orthogonally touching each placed item, by uid. */
-export function adjacency(items: { uid: number; id: string; x: number; y: number; rot: boolean }[]): Map<number, number> {
+export function adjacency(items: { uid: number; id: string; x: number; y: number; rot: Rot }[]): Map<number, number> {
   const occ = new Map<number, number>();
   for (const it of items) for (const c of cellsOf(it)) occ.set(c, it.uid);
   const out = new Map<number, number>();
@@ -211,7 +272,7 @@ export function arenaHpBonus(round: number): number {
 function buildUnit(
   name: string,
   heroId: HeroId,
-  items: { uid: number; id: string; x: number; y: number; rot: boolean; lvl?: number }[],
+  items: { uid: number; id: string; x: number; y: number; rot: Rot; lvl?: number }[],
   boons: string[],
   bonusHp = 0,
 ): UnitBuild {
@@ -318,7 +379,8 @@ export function sanitizeGhost(raw: unknown): GhostSnapshot | null {
     const id = o['id'];
     const x = o['x'];
     const y = o['y'];
-    const rot = o['rot'] === true;
+    const rawRot = o['rot'];
+    const rot = rawRot === true ? 1 : typeof rawRot === 'number' && Number.isInteger(rawRot) && rawRot >= 0 && rawRot <= 3 ? rawRot : 0;
     const lvl = o['lvl'] === undefined ? 1 : o['lvl'];
     if (typeof id !== 'string' || typeof x !== 'number' || typeof y !== 'number') return null;
     if (typeof lvl !== 'number' || !Number.isInteger(lvl) || lvl < 1 || lvl > MAX_LEVEL) return null;
@@ -515,7 +577,7 @@ export type BuyResult = { ok: true; uid: number; placed: boolean } | { ok: false
 export function buy(
   run: RunState,
   key: number,
-  at?: { x: number; y: number; rot: boolean },
+  at?: { x: number; y: number; rot: Rot },
   toBench = false,
 ): BuyResult {
   const offer = run.shop.find((s) => s.key === key);
@@ -562,7 +624,7 @@ export function sell(run: RunState, uid: number): boolean {
 }
 
 /** Move an item (from the backpack or the bench) to a backpack position. */
-export function place(run: RunState, uid: number, x: number, y: number, rot: boolean): boolean {
+export function place(run: RunState, uid: number, x: number, y: number, rot: Rot): boolean {
   const placed = run.items.find((it) => it.uid === uid);
   if (placed) {
     if (!canPlace(run, placed.id, x, y, rot, uid)) return false;
@@ -650,10 +712,9 @@ function combineInto(run: RunState, src: Owned, targetUid: number): CombineResul
   remove(run, tgt.uid);
   const uid = run.nextUid++;
   const lvl = plan.lvl > 1 ? { lvl: plan.lvl } : {};
-  const spot =
-    at && canPlace(run, plan.result, at.x, at.y, at.rot) ? { x: at.x, y: at.y, rot: at.rot }
-    : at && canPlace(run, plan.result, at.x, at.y, !at.rot) ? { x: at.x, y: at.y, rot: !at.rot }
-    : findSpot(run, plan.result);
+  // Where the old item stood if the new one fits there, turned as it was or any other way.
+  const turned = at ? [turnsOf(at.rot), ...orientations(plan.result)].find((rot) => canPlace(run, plan.result, at.x, at.y, rot)) : undefined;
+  const spot = at && turned !== undefined ? { x: at.x, y: at.y, rot: turned } : findSpot(run, plan.result);
   if (spot) run.items.push({ uid, id: plan.result, ...spot, ...lvl });
   else if (run.bench.length < ECON.benchSize) run.bench.push({ uid, id: plan.result, ...lvl });
   else {
@@ -848,7 +909,7 @@ const BOT_CELL_WORTH = 4.5;
  * shop cost plus footprint, so that is the base; what the bot really shops for is synergy.
  */
 function itemValue(def: ItemDef, run: RunState, style: BotStyle, counts: Record<string, number>, profile: BuildProfile): number {
-  let v = def.cost + BOT_CELL_WORTH * def.size[0] * def.size[1];
+  let v = def.cost + BOT_CELL_WORTH * itemArea(def.id);
   let syn = 1;
   for (const s of def.sets) {
     const have = counts[s] ?? 0;
@@ -879,7 +940,7 @@ function itemValue(def: ItemDef, run: RunState, style: BotStyle, counts: Record<
 
 /** Value for money: the real price of an item includes the backpack cells it will sit on. */
 function offerScore(def: ItemDef, price: number, run: RunState, style: BotStyle, counts: Record<string, number>, profile: BuildProfile): number {
-  const area = def.size[0] * def.size[1];
+  const area = itemArea(def.id);
   return itemValue(def, run, style, counts, profile) / (price + area * Math.max(3, cellCost(run)));
 }
 
@@ -1001,24 +1062,21 @@ function botCombineOwned(run: RunState, style: BotStyle): void {
 function botRoomPlan(run: RunState, def: ItemDef): [number, number][] | null {
   const occ = occupancy(run.items);
   let best: [number, number][] | null = null;
-  const rots = def.size[0] !== def.size[1] ? [false, true] : [false];
-  for (const rot of rots) {
+  for (const rot of orientations(def.id)) {
     const [w, h] = itemDims(def.id, rot);
     for (let y = 0; y + h <= GRID_H; y++) {
       for (let x = 0; x + w <= GRID_W; x++) {
         const need: [number, number][] = [];
         let free = true;
         let open = false;
-        for (let dy = 0; dy < h && free; dy++) {
-          for (let dx = 0; dx < w; dx++) {
-            const cell = cellIndex(x + dx, y + dy);
-            if (occ.has(cell)) {
-              free = false;
-              break;
-            }
-            if (run.cells[cell]) open = true;
-            else need.push([x + dx, y + dy]);
+        for (const [dx, dy] of shapeCells(def.id, rot)) {
+          const cell = cellIndex(x + dx, y + dy);
+          if (occ.has(cell)) {
+            free = false;
+            break;
           }
+          if (run.cells[cell]) open = true;
+          else need.push([x + dx, y + dy]);
         }
         if (!free) continue;
         // A footprint with no unlocked cell of its own must at least border unlocked ground.

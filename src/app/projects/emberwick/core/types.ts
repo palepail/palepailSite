@@ -292,6 +292,9 @@ export const RARITIES: Rarity[] = ['common', 'uncommon', 'rare', 'legendary'];
 
 export type ItemKind = 'weapon' | 'armor' | 'trinket' | 'tome' | 'relic';
 
+/** How far an item is turned: quarter turns clockwise (0–3), or the boolean older saves used. */
+export type Rot = boolean | number;
+
 export interface ItemDef {
   id: string;
   name: string;
@@ -299,8 +302,13 @@ export interface ItemDef {
   rarity: Rarity;
   /** Shop price in gold. Selling returns half, rounded down. */
   cost: number;
-  /** Footprint in backpack cells, [width, height]. Items can be rotated 90°. Max 3 per side. */
+  /** Bounding box of the footprint in backpack cells, [width, height]. Max 3 per side. */
   size: [number, number];
+  /**
+   * The cells the item really covers inside that box, one string per row, '#' filled and '.'
+   * empty: ['##', '#.'] is an L. Omit for a full rectangle. Items turn in quarter turns.
+   */
+  shape?: string[];
   /** Sets this item counts towards (0–2). */
   sets: string[];
   /** Passive stats, always on. */
@@ -564,8 +572,8 @@ export interface PlacedItem {
   /** Top-left cell. */
   x: number;
   y: number;
-  /** Rotated 90° (width and height swapped). */
-  rot: boolean;
+  /** Quarter turns clockwise, 0–3. Older saves hold a boolean: true is one turn. */
+  rot: Rot;
   /** Forge level, 1–3 (absent = 1). */
   lvl?: number;
 }
@@ -624,7 +632,7 @@ export interface GhostSnapshot {
   heroId: HeroId;
   round: number;
   wins: number;
-  items: { id: string; x: number; y: number; rot: boolean; lvl?: number }[];
+  items: { id: string; x: number; y: number; rot: Rot; lvl?: number }[];
   boons: string[];
 }
 

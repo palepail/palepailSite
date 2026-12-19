@@ -29,6 +29,8 @@ export interface Figurine {
   parts: {
     head?: THREE.Object3D;
     weapon?: THREE.Object3D;
+    /** The arm that holds the weapon, pivoted at the shoulder; the weapon is inside it. */
+    arm?: THREE.Object3D;
     offhand?: THREE.Object3D;
     wings?: THREE.Object3D[];
     /** emissive bits to flicker-scale */
@@ -36,6 +38,8 @@ export interface Figurine {
     /** bits that bob */
     floaty?: THREE.Object3D[];
   };
+  /** Scales the weapon's swing (default 1). Less for a "weapon" that would swing through the figure's own base. */
+  swing?: number;
   /** Signature colour (for hit sparks / UI tint). */
   accent: THREE.Color;
   /** If the figure carries a light source: position local to root + colour + intensity hint, so the renderer can add one shared light. */
@@ -324,6 +328,15 @@ class Pen {
     return new Pen(this.fig, group, m, abs);
   }
 
+  /** A new group that turns about `pos` but keeps this frame's axes, so what is drawn in it uses the same coordinates (a shoulder). */
+  joint(pos: V3): Pen {
+    const abs = v3(pos).applyMatrix4(this.m);
+    const group = new THREE.Group();
+    group.position.copy(abs).sub(this.pivot);
+    this.group.add(group);
+    return new Pen(this.fig, group, this.m, abs);
+  }
+
   /** Same group and pivot, but a posed local frame (hats, candle stubs: static details that need their own axes). */
   frame(pos: V3, rot: V3 = Z0): Pen {
     const m = this.m.clone().multiply(
@@ -342,6 +355,8 @@ class Fig {
   readonly root = new THREE.Group();
   readonly body: Pen;
   readonly parts: Figurine['parts'] = {};
+  /** See Figurine.swing. */
+  swing?: number;
   readonly rng: () => number;
   readonly seed: number;
   readonly baseH: number;
@@ -443,6 +458,7 @@ class Fig {
       height: bb.max.y,
       radius: this.cfg.radius,
       parts: this.parts,
+      swing: this.swing,
       accent: new THREE.Color(this.cfg.accent),
       lantern: this.lantern,
       dispose: () => {
@@ -531,9 +547,11 @@ function warden(f: Fig): void {
   b.add(armour, T(ico(0.18), [0.02, 1.09, -0.37], Z0, [1, 0.8, 1]));
 
   // right arm: raised, mace cocked forward
-  b.add(dark, chain([[0, 1.02, 0.38], [0.12, 0.82, 0.47], [0.3, 0.85, 0.44]], 0.09, 0.075));
-  b.add(armour, T(ico(0.085), [0.3, 0.85, 0.44]));
-  const w = b.sub([0.3, 0.85, 0.44], [0, 0, -0.5]);
+  const arm = b.joint([0, 1.02, 0.38]); // swings from the shoulder
+  f.parts.arm = arm.group;
+  arm.add(dark, chain([[0, 1.02, 0.38], [0.12, 0.82, 0.47], [0.3, 0.85, 0.44]], 0.09, 0.075));
+  arm.add(armour, T(ico(0.085), [0.3, 0.85, 0.44]));
+  const w = arm.sub([0.3, 0.85, 0.44], [0, 0, -0.5]);
   f.parts.weapon = w.group;
   w.add(paint(P.wood), limb([0, -0.14, 0], [0, 0.5, 0], 0.03, 0.03, 5), 0.3);
   w.add(brass, T(cyl(0.11, 0.085, 0.035, 6), [0, 0.5, 0]), 0.5); // lantern floor
@@ -580,9 +598,11 @@ function apothecary(f: Fig): void {
   b.add(paint(P.rust), limb([0.1, 1.1, 0.16], [-0.12, 0.7, 0.26], 0.02, 0.02, 4), 0.3); // satchel strap
 
   // right arm: forward, censer hanging from the fist
-  b.add(coat, chain([[0.02, 1.02, 0.25], [0.2, 0.86, 0.33], [0.42, 0.95, 0.3]], 0.085, 0.07));
-  b.add(dark, T(ico(0.06), [0.43, 0.95, 0.3]));
-  const w = b.sub([0.43, 0.94, 0.3], [0, 0, 0.35]); // swung forward
+  const arm = b.joint([0.02, 1.02, 0.25]); // swings from the shoulder
+  f.parts.arm = arm.group;
+  arm.add(coat, chain([[0.02, 1.02, 0.25], [0.2, 0.86, 0.33], [0.42, 0.95, 0.3]], 0.085, 0.07));
+  arm.add(dark, T(ico(0.06), [0.43, 0.95, 0.3]));
+  const w = arm.sub([0.43, 0.94, 0.3], [0, 0, 0.35]); // swung forward
   f.parts.weapon = w.group;
   w.add(brass, limb([0, 0, 0], [0, -0.38, 0], 0.012, 0.012, 4), 0);
   w.add(brass, T(cone(0.08, 0.09, 6), [0, -0.445, 0]), 0.4); // lid
@@ -667,8 +687,10 @@ function pyre(f: Fig): void {
   };
 
   // right arm: thrown up and forward, fan open above
-  b.add(rust, chain([[0.07, 1.08, 0.16], [0.28, 1.1, 0.3], [0.48, 1.24, 0.34]], 0.05, 0.04));
-  const w = b.sub([0.48, 1.24, 0.34], [0.15, -0.25, -0.85]);
+  const arm = b.joint([0.07, 1.08, 0.16]); // swings from the shoulder
+  f.parts.arm = arm.group;
+  arm.add(rust, chain([[0.07, 1.08, 0.16], [0.28, 1.1, 0.3], [0.48, 1.24, 0.34]], 0.05, 0.04));
+  const w = arm.sub([0.48, 1.24, 0.34], [0.15, -0.25, -0.85]);
   f.parts.weapon = w.group;
   fan(w);
   f.light(w.pt([0, 0.4, 0]), P.ember, 0.9);
@@ -724,9 +746,11 @@ function duelist(f: Fig): void {
   }
 
   // right arm: rapier thrust
-  b.add(coat, chain([[0.05, 1.05, 0.2], [0.25, 0.92, 0.27], [0.45, 0.98, 0.22]], 0.055, 0.045));
-  b.add(bone, T(ico(0.05), [0.45, 0.98, 0.22]));
-  const w = b.sub([0.45, 0.98, 0.22], [0, 0, -PI / 2 + 0.12]);
+  const arm = b.joint([0.05, 1.05, 0.2]); // swings from the shoulder
+  f.parts.arm = arm.group;
+  arm.add(coat, chain([[0.05, 1.05, 0.2], [0.25, 0.92, 0.27], [0.45, 0.98, 0.22]], 0.055, 0.045));
+  arm.add(bone, T(ico(0.05), [0.45, 0.98, 0.22]));
+  const w = arm.sub([0.45, 0.98, 0.22], [0, 0, -PI / 2 + 0.12]);
   f.parts.weapon = w.group;
   w.add(paint(dk(P.bone, 1.05)), limb([0, 0.04, 0], [0, 0.66, 0], 0.014, 0.003, 4), 0);
   w.add(brass, T(cyl(0.075, 0.03, 0.05, 7), [0, 0.03, 0]), 0.3); // cup guard
@@ -765,9 +789,11 @@ function countess(f: Fig): void {
   b.add(paint(dk(P.oxblood, 0.55), { side: THREE.DoubleSide }), lathe([[0.19, 1.05], [0.27, 1.26], [0.25, 1.4]], 7, (3 * PI) / 2 - 1.25, 2.5), 1.2);
 
   // right arm: sickle held low and ready
-  b.add(gown, chain([[0, 1.04, 0.2], [0.1, 0.8, 0.31], [0.3, 0.88, 0.3]], 0.055, 0.04));
-  b.add(pale, T(ico(0.045), [0.3, 0.88, 0.3]));
-  const w = b.sub([0.3, 0.88, 0.3], [0, 0, -0.35]);
+  const arm = b.joint([0, 1.04, 0.2]); // swings from the shoulder
+  f.parts.arm = arm.group;
+  arm.add(gown, chain([[0, 1.04, 0.2], [0.1, 0.8, 0.31], [0.3, 0.88, 0.3]], 0.055, 0.04));
+  arm.add(pale, T(ico(0.045), [0.3, 0.88, 0.3]));
+  const w = arm.sub([0.3, 0.88, 0.3], [0, 0, -0.35]);
   f.parts.weapon = w.group;
   w.add(paint(P.wood), limb([0, -0.1, 0], [0, 0.27, 0], 0.02, 0.018, 5), 0);
   const blade: P2[] = [];
@@ -835,9 +861,11 @@ function tinker(f: Fig): void {
   f.light(sp.pt(Z0), P.frost, 0.9);
 
   // right arm: wrench hammer
-  b.add(hull, chain([[0.05, 0.8, 0.37], [0.24, 0.64, 0.45], [0.4, 0.62, 0.42]], 0.07, 0.06));
-  b.add(brass, T(ico(0.075), [0.4, 0.62, 0.42]));
-  const w = b.sub([0.4, 0.62, 0.42], [0, 0, -0.65]);
+  const arm = b.joint([0.05, 0.8, 0.37]); // swings from the shoulder
+  f.parts.arm = arm.group;
+  arm.add(hull, chain([[0.05, 0.8, 0.37], [0.24, 0.64, 0.45], [0.4, 0.62, 0.42]], 0.07, 0.06));
+  arm.add(brass, T(ico(0.075), [0.4, 0.62, 0.42]));
+  const w = arm.sub([0.4, 0.62, 0.42], [0, 0, -0.65]);
   f.parts.weapon = w.group;
   w.add(paint(P.wood), limb([0, -0.1, 0], [0, 0.42, 0], 0.025, 0.025, 5), 0.3);
   w.add(paint(P.stone), T(box(0.24, 0.12, 0.12), [0.01, 0.45, 0]), 0.8);
@@ -1148,9 +1176,11 @@ function knight(f: Fig): void {
   b.add(plateMat, T(ico(0.23), [0.02, 1.2, -0.44], [0.3, 0, 0], [1, 0.75, 1]), 1.3);
 
   // right arm + notched sword, held out and up
-  b.add(deep, chain([[0, 1.2, 0.45], [0.15, 0.95, 0.52], [0.35, 0.85, 0.48]], 0.1, 0.085));
-  b.add(plateMat, T(ico(0.1), [0.35, 0.85, 0.48]));
-  const w = b.sub([0.35, 0.85, 0.48], [0, 0, -0.9]);
+  const arm = b.joint([0, 1.2, 0.45]); // swings from the shoulder
+  f.parts.arm = arm.group;
+  arm.add(deep, chain([[0, 1.2, 0.45], [0.15, 0.95, 0.52], [0.35, 0.85, 0.48]], 0.1, 0.085));
+  arm.add(plateMat, T(ico(0.1), [0.35, 0.85, 0.48]));
+  const w = arm.sub([0.35, 0.85, 0.48], [0, 0, -0.9]);
   f.parts.weapon = w.group;
   w.add(paint(P.wood), limb([0, -0.13, 0], [0, 0.1, 0], 0.025, 0.025, 5), 0.3);
   w.add(plateMat, T(ico(0.04), [0, -0.15, 0]), 0.3);
@@ -1192,9 +1222,11 @@ function witch(f: Fig): void {
   b.add(paint(P.rust), T(cyl(0.2, 0.21, 0.04, 8), [0.02, 0.58, 0]), 0.6);
 
   // right arm: the ladle, thrust out
-  b.add(robe, chain([[0.24, 0.86, 0.19], [0.38, 0.72, 0.27], [0.5, 0.72, 0.3]], 0.065, 0.04));
-  b.add(skin, T(ico(0.045), [0.5, 0.72, 0.3]));
-  const w = b.sub([0.5, 0.72, 0.3], [0, 0, -0.45]);
+  const arm = b.joint([0.24, 0.86, 0.19]); // swings from the shoulder
+  f.parts.arm = arm.group;
+  arm.add(robe, chain([[0.24, 0.86, 0.19], [0.38, 0.72, 0.27], [0.5, 0.72, 0.3]], 0.065, 0.04));
+  arm.add(skin, T(ico(0.045), [0.5, 0.72, 0.3]));
+  const w = arm.sub([0.5, 0.72, 0.3], [0, 0, -0.45]);
   f.parts.weapon = w.group;
   w.add(paint(P.wood), limb([0, -0.3, 0], [0, 0.5, 0], 0.02, 0.016, 5), 0.3);
   w.add(dark, T(lathe([[0, 0], [0.07, 0.01], [0.105, 0.07], [0.105, 0.115], [0, 0.095]], 7), [0.03, 0.47, 0], [0, 0, 0.45]), 0.5);
@@ -1337,6 +1369,7 @@ function mimic(f: Fig): void {
   // wax tongue lolling out over the rim
   const w = b.sub([0, 0.34, 0]);
   f.parts.weapon = w.group;
+  f.swing = 0.35; // a full swing would put the tongue through the base
   w.add(paint(P.wax), T(tube([[-0.1, 0, 0], [0.22, 0.09, 0.04], [0.42, 0, 0.09], [0.56, -0.2, 0.03], [0.63, -0.14, 0]], 0.07, 12, 5), Z0, Z0, [1, 0.7, 1.2]), 1);
 }
 
@@ -1458,8 +1491,10 @@ function bellringer(f: Fig): void {
   f.light(clap.pt(Z0), P.ember, 1.5);
 
   // right arm (audience side): drags a bell-mallet
-  b.add(skin, chain([[0.5, 1.92, 0.42], [0.76, 1.32, 0.54], [0.95, 0.82, 0.52]], 0.1, 0.07, 6), 1.2);
-  const w = b.sub([0.95, 0.8, 0.52], [0.1, 0, 0.25]);
+  const arm = b.joint([0.5, 1.92, 0.42]); // swings from the shoulder
+  f.parts.arm = arm.group;
+  arm.add(skin, chain([[0.5, 1.92, 0.42], [0.76, 1.32, 0.54], [0.95, 0.82, 0.52]], 0.1, 0.07, 6), 1.2);
+  const w = arm.sub([0.95, 0.8, 0.52], [0.1, 0, 0.25]);
   f.parts.weapon = w.group;
   w.add(skin, T(ico(0.1), Z0));
   w.add(wood, limb([0, 0.2, 0], [0, -0.56, 0], 0.03, 0.035, 5), 0.4);
@@ -1588,9 +1623,11 @@ function tallowking(f: Fig): void {
   b.add(paint(P.tallow), T(lathe([[0.3, 2.2], [0.56, 2.08], [0.6, 1.98]], 9, (3 * PI) / 2 - 2.05, 4.1), [0, 0.03, 0]), 1.5);
 
   // right arm: sceptre planted forward
-  b.add(old, chain([[0.1, 1.95, 0.55], [0.46, 1.6, 0.76], [0.76, 1.74, 0.7]], 0.19, 0.14, 7), 2);
-  b.add(wax, T(ico(0.15, 1), [0.78, 1.75, 0.7]), 1.5);
-  const w = b.sub([0.78, 1.75, 0.7], [0, 0, -0.14]);
+  const arm = b.joint([0.1, 1.95, 0.55]); // swings from the shoulder
+  f.parts.arm = arm.group;
+  arm.add(old, chain([[0.1, 1.95, 0.55], [0.46, 1.6, 0.76], [0.76, 1.74, 0.7]], 0.19, 0.14, 7), 2);
+  arm.add(wax, T(ico(0.15, 1), [0.78, 1.75, 0.7]), 1.5);
+  const w = arm.sub([0.78, 1.75, 0.7], [0, 0, -0.14]);
   f.parts.weapon = w.group;
   w.add(brass, limb([0, -1.3, 0], [0, 0.58, 0], 0.04, 0.035, 6), 0.5);
   w.add(brass, T(ico(0.12, 1), [0, 0.66, 0]), 1);
@@ -1641,8 +1678,10 @@ function snuffer(f: Fig): void {
   for (let i = 0; i < 5; i++) b.add(ink, T(ico(0.028), [0.265 - i * 0.012, 1.05 + i * 0.2, 0.02]), 0.3); // buttons
 
   // right arm: the snuffer pole, tall as it is
-  b.add(coat, chain([[0.02, 2.04, 0.3], [0.26, 1.5, 0.43], [0.5, 1.3, 0.4]], 0.065, 0.045, 5), 0.8);
-  const w = b.sub([0.5, 1.3, 0.4], [0, 0, -0.08]);
+  const arm = b.joint([0.02, 2.04, 0.3]); // swings from the shoulder
+  f.parts.arm = arm.group;
+  arm.add(coat, chain([[0.02, 2.04, 0.3], [0.26, 1.5, 0.43], [0.5, 1.3, 0.4]], 0.065, 0.045, 5), 0.8);
+  const w = arm.sub([0.5, 1.3, 0.4], [0, 0, -0.08]);
   f.parts.weapon = w.group;
   w.add(coat, T(ico(0.06), Z0));
   w.add(ink, limb([0, -1.26, 0], [0, 1.52, 0], 0.026, 0.022, 5), 0);

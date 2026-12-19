@@ -188,7 +188,7 @@
                   <span class="offer-ico ico" [innerHTML]="icon('item', d.id)"></span>
                   <span class="offer-name">{{ d.name }}</span>
                   <span class="offer-meta">
-                    <span class="shape" [style.--w]="d.size[0]" [style.--h]="d.size[1]"></span>
+                    <span class="shape" [style.--w]="d.size[0]" [style.--h]="d.size[1]" [style.clip-path]="foot(d.id).clip"></span>
                     @if (o.sold) {
                       <span class="price">sold</span>
                     } @else {
@@ -242,9 +242,14 @@
                     [style.--w]="dims(it.id, it.rot)[0]"
                     [style.--h]="dims(it.id, it.rot)[1]"
                     [style.--accent]="itemAccent(d)"
+                    [class.shaped]="foot(it.id, it.rot).shaped"
+                    [style.clip-path]="foot(it.id, it.rot).clip"
+                    [style.--ix]="foot(it.id, it.rot).ix"
+                    [style.--iy]="foot(it.id, it.rot).iy"
                     [title]="d.name"
                     (pointerdown)="dragStart($event, 'pack', it.id, it.uid, -1, it.rot)"
                   >
+                    @if (foot(it.id, it.rot).shaped) {<svg class="outline" [attr.viewBox]="'0 0 ' + foot(it.id, it.rot).w + ' ' + foot(it.id, it.rot).h" preserveAspectRatio="none" aria-hidden="true"><polygon [attr.points]="foot(it.id, it.rot).points" /></svg>}
                     <span class="ico" [innerHTML]="icon('item', d.id)"></span>
                     @if (d.cooldown) {
                       <span class="cd-tag">{{ d.cooldown }}s</span>
@@ -284,9 +289,13 @@
                 }
               </div>
             </div>
-            <div class="panel sell" data-drop="sell" [class.hot]="drag?.over === 'sell'">
+            <div class="panel sell" data-drop="sell" [class.hot]="drag?.over === 'sell'" [class.ready]="dragSellValue !== null">
               <span class="eyebrow">Sell</span>
-              <span class="dim small">Drop here for half price.</span>
+              @if (dragSellValue !== null) {
+                <span class="sell-for">Drop for <span class="coin"></span>{{ dragSellValue }}</span>
+              } @else {
+                <span class="dim small">Drag an item here for half price.</span>
+              }
             </div>
           </div>
         </div>
@@ -304,7 +313,7 @@
                 <span class="ico big" [innerHTML]="icon('item', ins.def.id)"></span>
                 <div>
                   <h3 class="r-{{ ins.def.rarity }}">{{ ins.def.name }}@if (ins.uid >= 0 && lvlOf(ins.uid) > 1) { <span class="lvl-star">{{ stars(lvlOf(ins.uid)) }}</span> }</h3>
-                  <div class="sub">{{ ins.def.rarity }} {{ ins.def.kind }} · {{ ins.def.size[0] }}×{{ ins.def.size[1] }}@if (ins.def.cooldown) { · every {{ ins.def.cooldown }}s }</div>
+                  <div class="sub">{{ ins.def.rarity }} {{ ins.def.kind }} · {{ footprintText(ins.def) }}@if (ins.def.cooldown) { · every {{ ins.def.cooldown }}s }</div>
                 </div>
               </div>
               @if (statBits(ins.def.stats).length) {
@@ -344,7 +353,7 @@
                     <button class="btn" type="button" (click)="freeze(ins.key)">{{ offerFrozen(ins.key) ? 'Release' : 'Hold' }}</button>
                   }
                   @if (ins.where === 'pack') {
-                    @if (ins.def.size[0] !== ins.def.size[1]) {
+                    @if (canTurn(ins.def.id)) {
                       <button class="btn" type="button" (click)="rotateItem(ins.uid)">Rotate</button>
                     }
                     <button class="btn" type="button" (click)="stashItem(ins.uid)">Bench</button>
@@ -476,8 +485,13 @@
                     [style.--accent]="itemAccent(d)"
                     [style.--cd]="chargeOf(playerSrc, it.uid)"
                     [class.passive]="!d.cooldown"
+                    [class.shaped]="foot(it.id, it.rot).shaped"
+                    [style.clip-path]="foot(it.id, it.rot).clip"
+                    [style.--ix]="foot(it.id, it.rot).ix"
+                    [style.--iy]="foot(it.id, it.rot).iy"
                     [title]="d.name"
                   >
+                    @if (foot(it.id, it.rot).shaped) {<svg class="outline" [attr.viewBox]="'0 0 ' + foot(it.id, it.rot).w + ' ' + foot(it.id, it.rot).h" preserveAspectRatio="none" aria-hidden="true"><polygon [attr.points]="foot(it.id, it.rot).points" /></svg>}
                     <span class="ico" [innerHTML]="icon('item', d.id)"></span>
                     @if (d.cooldown) {<span class="sweep"></span>}
                   </div>
@@ -507,8 +521,13 @@
                     [style.--accent]="itemAccent(d)"
                     [style.--cd]="chargeOf(foeSrc, n + 1)"
                     [class.passive]="!d.cooldown"
+                    [class.shaped]="foot(it.id, it.rot).shaped"
+                    [style.clip-path]="foot(it.id, it.rot).clip"
+                    [style.--ix]="foot(it.id, it.rot).ix"
+                    [style.--iy]="foot(it.id, it.rot).iy"
                     [title]="d.name"
                   >
+                    @if (foot(it.id, it.rot).shaped) {<svg class="outline" [attr.viewBox]="'0 0 ' + foot(it.id, it.rot).w + ' ' + foot(it.id, it.rot).h" preserveAspectRatio="none" aria-hidden="true"><polygon [attr.points]="foot(it.id, it.rot).points" /></svg>}
                     <span class="ico" [innerHTML]="icon('item', d.id)"></span>
                     @if (d.cooldown) {<span class="sweep"></span>}
                   </div>
@@ -617,7 +636,7 @@
           <h2>How it goes</h2>
           <ul>
             <li><b>You don’t fight. Your backpack does.</b> Every item with a timer acts on its own. Your job is what goes in the bag and where.</li>
-            <li><b>Space is the price.</b> Items take up cells. Click a <b>+</b> cell beside your backpack to buy more room. Drag to rearrange, <kbd>R</kbd> or right-click to rotate. Some items care what they touch.</li>
+            <li><b>Space is the price.</b> Items take up cells. Click a <b>+</b> cell beside your backpack to buy more room. Drag to rearrange, <kbd>R</kbd> or right-click to turn. Some items are bent or T-shaped: turn them to fit, and tuck small things into the gaps. Drag an item onto <b>Sell</b> for half its price. Some items care what they touch.</li>
             <li><b>Sets.</b> Carry 2, 4 or 6 items of a set to wake its bonuses. Two sets that feed each other beat a bag of nice things.</li>
             <li><b>Forge and fuse.</b> Drop an item onto a copy of itself to forge it a star higher: ★★ hits 1.5× as hard, ★★★ 2.1×. Some pairs of different items fuse into something new; an item’s card lists what it fuses with. A fused item takes the lower star of its two parts.</li>
             <li><b>Every fifth room is a boss.</b> Beat it and choose a boon: a permanent gift that takes no room.</li>
@@ -648,7 +667,14 @@
         [style.width.px]="dims(d.id, d.rot)[0] * d.cell"
         [style.height.px]="dims(d.id, d.rot)[1] * d.cell"
         [style.--accent]="itemAccent(item(d.id))"
+        [style.--w]="dims(d.id, d.rot)[0]"
+        [style.--h]="dims(d.id, d.rot)[1]"
+        [class.shaped]="foot(d.id, d.rot).shaped"
+        [style.clip-path]="foot(d.id, d.rot).clip"
+        [style.--ix]="foot(d.id, d.rot).ix"
+        [style.--iy]="foot(d.id, d.rot).iy"
       >
+        @if (foot(d.id, d.rot).shaped) {<svg class="outline" [attr.viewBox]="'0 0 ' + foot(d.id, d.rot).w + ' ' + foot(d.id, d.rot).h" preserveAspectRatio="none" aria-hidden="true"><polygon [attr.points]="foot(d.id, d.rot).points" /></svg>}
         <span class="ico" [innerHTML]="icon('item', d.id)"></span>
       </div>
     }

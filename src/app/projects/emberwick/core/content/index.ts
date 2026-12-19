@@ -345,6 +345,29 @@ export function validateContent(): string[] {
     const [w, h] = it.size;
     if (!Number.isInteger(w) || !Number.isInteger(h) || w < 1 || h < 1 || w > 3 || h > 3) problems.push(`${where}: size ${w}x${h} out of range`);
     else if (Math.min(w, h) > Math.min(GRID_W, GRID_H) || Math.max(w, h) > Math.max(GRID_W, GRID_H)) problems.push(`${where}: does not fit the backpack`);
+    if (it.shape) {
+      const rows = it.shape;
+      const filled = (x: number, y: number) => rows[y]?.[x] === '#';
+      if (rows.length !== h || rows.some((r) => r.length !== w || /[^#.]/.test(r))) problems.push(`${where}: shape does not match size ${w}x${h}`);
+      else {
+        // Every row and column of the box is used (or the box is too big), and the cells join up.
+        const cells: [number, number][] = [];
+        for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (filled(x, y)) cells.push([x, y]);
+        const rowsUsed = new Set(cells.map((c) => c[1])).size;
+        const colsUsed = new Set(cells.map((c) => c[0])).size;
+        if (rowsUsed !== h || colsUsed !== w) problems.push(`${where}: shape leaves an empty row or column`);
+        if (cells.length === w * h) problems.push(`${where}: shape is a full rectangle (omit it)`);
+        const seen = new Set<string>();
+        const stack = cells.slice(0, 1);
+        while (stack.length) {
+          const [x, y] = stack.pop()!;
+          if (seen.has(x + ',' + y)) continue;
+          seen.add(x + ',' + y);
+          for (const [nx, ny] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]] as [number, number][]) if (filled(nx, ny)) stack.push([nx, ny]);
+        }
+        if (seen.size !== cells.length) problems.push(`${where}: shape is in more than one piece`);
+      }
+    }
     const range = PRICE_RANGE[it.rarity];
     // Fused items are priced at what their parts cost, whatever their rarity.
     if (range && !it.noShop && (it.cost < range[0] || it.cost > range[1])) problems.push(`${where}: cost ${it.cost} outside ${it.rarity} range ${range[0]}-${range[1]}`);
@@ -381,7 +404,7 @@ export function validateContent(): string[] {
         problems.push(`${where}: start item '${id}' missing`);
         continue;
       }
-      cells += it.size[0] * it.size[1];
+      cells += it.shape ? it.shape.join('').split('#').length - 1 : it.size[0] * it.size[1];
       if (it.cooldown !== undefined && it.effects?.some((e) => e.actions.some((a) => a.t === 'damage'))) hasWeapon = true;
       if ((it.minRound ?? 1) > 1) problems.push(`${where}: start item '${id}' is round-gated`);
     }
