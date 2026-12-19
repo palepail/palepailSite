@@ -618,6 +618,11 @@ export class EmberwickComponent implements AfterViewInit, OnDestroy {
     } else this.enterShop();
   }
 
+  /** Any touch re-opens the sound: iOS silences it after a call, a screen lock or another app. */
+  touchWake(): void {
+    this.audio.resume();
+  }
+
   toggleMute(): void {
     this.profile.muted = !this.profile.muted;
     this.audio.resume();
@@ -642,7 +647,7 @@ export class EmberwickComponent implements AfterViewInit, OnDestroy {
     const el = this.host.nativeElement.querySelector('.ew') as HTMLElement | null;
     if (!el) return;
     if (document.fullscreenElement) void document.exitFullscreen();
-    else void el.requestFullscreen?.().catch(() => undefined);
+    else void el.requestFullscreen?.()?.catch(() => undefined);
   }
 
   @HostListener('document:fullscreenchange')

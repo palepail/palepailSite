@@ -693,7 +693,13 @@ export class ChessView3D {
     );
     this.raycaster.setFromCamera(point, this.camera);
     const hit = new THREE.Vector3();
-    if (!this.raycaster.ray.intersectPlane(this.ground, hit)) return;
+    // A piece stands taller than its square, so a tap on its body lands on the board behind it.
+    // People tap the piece (a thumb on a phone has no finer aim): take the piece first.
+    const groups = [...this.figures.values()].map((figure) => figure.group);
+    let tapped: THREE.Object3D | null = this.raycaster.intersectObjects(groups, true)[0]?.object ?? null;
+    while (tapped && !groups.includes(tapped as THREE.Group)) tapped = tapped.parent;
+    if (tapped) hit.copy(tapped.position);
+    else if (!this.raycaster.ray.intersectPlane(this.ground, hit)) return;
     const file = Math.floor(hit.x + 4);
     const rank = Math.floor(4 - hit.z);
     if (file < 0 || file > 7 || rank < 0 || rank > 7) return;

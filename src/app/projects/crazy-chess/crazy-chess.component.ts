@@ -146,6 +146,7 @@ interface CellView {
 export class CrazyChessComponent implements OnInit, OnDestroy {
   private readonly rooms = inject(CrazyChessRooms);
   private readonly route = inject(ActivatedRoute);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
   readonly ruleInfo = RULE_INFO;
   readonly handKinds = HAND_KINDS;
@@ -409,6 +410,11 @@ export class CrazyChessComponent implements OnInit, OnDestroy {
       const moves = this.moves();
       const flipped = this.flipped();
       untracked(() => this.present(state, moves, flipped));
+    });
+    // On a phone the game scrolls inside the screen: start each screen from its top.
+    effect(() => {
+      this.screen();
+      (this.host.nativeElement.querySelector('.cc') as HTMLElement | null)?.scrollTo?.(0, 0);
     });
     // The tune plays while a game is on screen.
     effect(() => {

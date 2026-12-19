@@ -711,6 +711,13 @@ body.number-crunch-active .main-content {
     -webkit-tap-highlight-color: transparent;
   }
 
+  /* A long press on a game is a held button or a drag, never "save image" or text selection. */
+  body.game-mode canvas {
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
   body.game-mode .mobile-menu-toggle,
   body.game-mode .sidebar,
   body.game-mode .sidebar-overlay {

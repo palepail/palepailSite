@@ -266,3 +266,8 @@
   width: 40px;
   padding: 6px 0;
 }
+
+/* iOS zooms the page into any field whose text is under 16px, and does not zoom back. */
+.mp-join input {
+  font-size: max(16px, 1em);
+}

@@ -107,7 +107,8 @@ export class ChessAudio {
       this.musicBus.gain.value = 0.32;
       this.musicBus.connect(this.master);
     }
-    if (this.ctx.state === 'suspended') void this.ctx.resume().catch(() => {});
+    // iOS also parks the context as 'interrupted' (a call, another app, the screen locking).
+    if (this.ctx.state !== 'running' && this.ctx.state !== 'closed') void this.ctx.resume().catch(() => {});
     return this.ctx;
   }
 

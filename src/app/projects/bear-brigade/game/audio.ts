@@ -159,7 +159,8 @@ export class BearAudio {
       this.playMusic(wanted, this.key);
     }
     const live = this.live();
-    if (live?.state === 'suspended') void live.resume();
+    // Not only 'suspended': iOS parks the context as 'interrupted' after a call or a screen lock.
+    if (live && live.state !== 'running' && live.state !== 'closed') void live.resume();
   }
 
   setSound(on: boolean): void {

@@ -1871,3 +1871,421 @@
   pointer-events: none;
   transition: opacity 0.12s;
 }
+
+/* ------------------------------------------------------------------------------- touch */
+.ew {
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+.ew.fs {
+  height: 100dvh;
+}
+
+/* iOS zooms the page into any field whose text is under 16px, and does not zoom back. */
+.ew input {
+  font-size: 16px;
+}
+
+/* ------------------------------------------------------------------- phone-width layout
+   One column, sized so the whole shop (fight, offers, backpack, bench) is on screen at once:
+   dragging between them cannot work if one of them has to be scrolled to. */
+@container ew (max-width: 520px) {
+  /* Big enough to hit with a thumb. */
+  .ew .corner {
+    gap: 4px;
+  }
+
+  .ew .corner .chip,
+  .ew .battle-ctl .chip {
+    padding: 0.32rem 0.6rem;
+    font-size: 0.78rem;
+  }
+
+  .ew .title {
+    gap: 1.1rem;
+  }
+
+  /* Hero select: the card scrolls if it must, but the button to start never leaves the screen. */
+  .ew .hero-card {
+    max-height: calc(100% - 150px);
+    padding: 0.8rem 0.9rem 0;
+    gap: 0.5rem;
+  }
+
+  .ew .hero-card h2 {
+    font-size: 1.7rem;
+  }
+
+  .ew .hero-card .bio {
+    display: none;
+  }
+
+  .ew .hero-card .bio.locked-text {
+    display: block;
+  }
+
+  .ew .hero-card > .btn.primary {
+    position: sticky;
+    bottom: 0;
+    flex: 0 0 auto;
+    margin: 0 -0.9rem;
+    border-radius: 0 0 5px 5px;
+    box-shadow: 0 -10px 14px rgba(17, 14, 12, 0.95);
+  }
+
+  .ew .hero-card .unlock {
+    padding-bottom: 0.8rem;
+  }
+
+  .ew .hero-tab {
+    flex-basis: 104px;
+    padding: 0.4rem 0.55rem;
+  }
+
+  .ew .next {
+    gap: 0.5rem;
+    padding: 0.3rem 0.4rem 0.3rem 0.6rem;
+  }
+
+  .ew .next .next-text b {
+    font-size: 1.05rem;
+  }
+
+  .ew .next .fight {
+    font-size: 1.15rem;
+    padding: 0.3rem 1rem;
+  }
+
+  .ew .foe-chip {
+    font-size: 0.78rem;
+    padding: 0.05rem 0.4rem;
+  }
+
+  .ew .offers-panel {
+    padding: 0.4rem;
+  }
+
+  .ew .offers {
+    flex-wrap: nowrap;
+    gap: 4px;
+  }
+
+  .ew .offer {
+    flex: 1 1 0;
+    gap: 0.1rem;
+    padding: 0.5rem 0.1rem 0.3rem;
+  }
+
+  .ew .offer .offer-ico {
+    width: 34px;
+    height: 34px;
+  }
+
+  .ew .offer .offer-name {
+    font-size: 0.74rem;
+    line-height: 1.05;
+    min-height: 2.1em;
+    max-height: 2.1em;
+    /* Two lines, then an ellipsis. */
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
+  }
+
+  .ew .offer .offer-meta {
+    gap: 0.25rem;
+  }
+
+  .ew .offer .price {
+    font-size: 0.95rem;
+  }
+
+  .ew .shape {
+    --u: 4px;
+  }
+
+  .ew .offers-foot {
+    margin-top: 0.35rem;
+  }
+
+  .ew .offers-foot .btn {
+    font-size: 0.92rem;
+    padding: 0.2rem 0.7rem;
+  }
+
+  .ew .pack-panel {
+    flex: 0 0 auto;
+    padding: 6px;
+  }
+
+  .ew .side-col {
+    gap: 6px;
+  }
+
+  .ew .bench,
+  .ew .sell {
+    padding: 0.3rem 0.45rem;
+    gap: 0.15rem;
+  }
+
+  .ew .bench {
+    min-width: 0;
+  }
+
+  .ew .sell {
+    flex: 0 0 96px;
+    min-height: 56px;
+  }
+
+  .ew .bitem {
+    width: 38px;
+    height: 38px;
+  }
+}
+
+/* ------------------------------------------------------------------ full-screen on phones
+   The site hides its own chrome on phones (body.game-mode) and puts a ✕ in the top-left
+   corner. Keep this media query in step with GAME_SCREEN_QUERY in game-screen.ts. */
+@media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
+  body.game-mode .ew {
+    height: 100vh;
+    height: 100dvh;
+    min-height: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  /* The ✕ already leaves the game, and phones have no full-screen to switch to. */
+  body.game-mode .ew .corner .chip-back,
+  body.game-mode .ew .corner .chip-full {
+    display: none;
+  }
+
+  body.game-mode .ew .corner {
+    top: calc(env(safe-area-inset-top, 0px) + 8px);
+    right: calc(env(safe-area-inset-right, 0px) + 8px);
+  }
+
+  /* Clear of the ✕. */
+  body.game-mode .ew .topbar,
+  body.game-mode .ew .battle-top {
+    top: calc(env(safe-area-inset-top, 0px) + 42px);
+    left: calc(env(safe-area-inset-left, 0px) + 60px);
+  }
+
+  body.game-mode .ew .hero-strip {
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 8px);
+  }
+
+  body.game-mode .ew .battle-bottom {
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 10px);
+  }
+
+  body.game-mode .ew .shop-main {
+    top: calc(env(safe-area-inset-top, 0px) + 90px);
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 6px);
+    left: calc(env(safe-area-inset-left, 0px) + 6px);
+    right: calc(env(safe-area-inset-right, 0px) + 6px);
+    gap: 6px;
+  }
+
+  /* As wide as the screen, or as wide as the height left over allows. */
+  body.game-mode .ew .grid {
+    width: min(100%, max(210px, calc((100dvh - 26rem) * 1.4)));
+  }
+}
+
+/* -------------------------------------------------------------------- phone held sideways
+   Short and wide: the backpack takes the full height on the right, everything else stacks
+   on the left, so nothing needs scrolling. */
+@media (orientation: landscape) and (max-height: 500px) {
+  body.game-mode .ew .topbar,
+  body.game-mode .ew .battle-top {
+    top: calc(env(safe-area-inset-top, 0px) + 8px);
+  }
+
+  body.game-mode .ew .shop-main {
+    top: calc(env(safe-area-inset-top, 0px) + 52px);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: auto auto minmax(0, 1fr);
+    grid-template-areas:
+      'next pack'
+      'offers pack'
+      'side pack';
+    overflow: visible;
+  }
+
+  body.game-mode .ew .next {
+    grid-area: next;
+    gap: 0.5rem;
+    padding: 0.25rem 0.4rem 0.25rem 0.6rem;
+  }
+
+  body.game-mode .ew .next .next-text b {
+    font-size: 1rem;
+  }
+
+  body.game-mode .ew .foe-chip {
+    font-size: 0.76rem;
+    padding: 0.05rem 0.4rem;
+    white-space: nowrap;
+  }
+
+  body.game-mode .ew .next .fight {
+    font-size: 1.1rem;
+    padding: 0.25rem 0.9rem;
+  }
+
+  body.game-mode .ew .offers-panel {
+    grid-area: offers;
+    padding: 0.35rem;
+  }
+
+  body.game-mode .ew .offers {
+    flex-wrap: nowrap;
+    gap: 4px;
+  }
+
+  body.game-mode .ew .offer {
+    flex: 1 1 0;
+    gap: 0.1rem;
+    padding: 0.45rem 0.1rem 0.25rem;
+  }
+
+  body.game-mode .ew .offer .offer-ico {
+    width: 30px;
+    height: 30px;
+  }
+
+  /* No room for names here: tapping an offer shows what it is. */
+  body.game-mode .ew .offer .offer-name {
+    display: none;
+  }
+
+  body.game-mode .ew .offer .price {
+    font-size: 0.95rem;
+  }
+
+  body.game-mode .ew .offers-foot {
+    margin-top: 0.3rem;
+  }
+
+  body.game-mode .ew .offers-foot .btn {
+    font-size: 0.9rem;
+    padding: 0.15rem 0.7rem;
+  }
+
+  body.game-mode .ew .pack-row {
+    display: contents;
+  }
+
+  body.game-mode .ew .pack-panel {
+    grid-area: pack;
+    padding: 6px;
+    align-items: center;
+  }
+
+  body.game-mode .ew .grid {
+    width: max(180px, calc((100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 74px) * 1.4));
+  }
+
+  body.game-mode .ew .side-col {
+    grid-area: side;
+    width: auto;
+    flex-direction: row;
+    gap: 6px;
+    min-height: 0;
+  }
+
+  body.game-mode .ew .bench,
+  body.game-mode .ew .sell {
+    padding: 0.25rem 0.45rem;
+    gap: 0.1rem;
+    min-height: 0;
+  }
+
+  body.game-mode .ew .sell {
+    flex: 0 0 92px;
+  }
+
+  body.game-mode .ew .bitem {
+    width: 36px;
+    height: 36px;
+  }
+
+  /* Item details sit over the left column, leaving the backpack in view. */
+  body.game-mode .ew .inspect {
+    left: calc(env(safe-area-inset-left, 0px) + 6px);
+    right: auto;
+    top: calc(env(safe-area-inset-top, 0px) + 52px);
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 6px);
+    width: min(360px, 48%);
+    max-height: none;
+  }
+
+  body.game-mode .ew .hero-card {
+    top: calc(env(safe-area-inset-top, 0px) + 44px);
+    right: calc(env(safe-area-inset-right, 0px) + 8px);
+    bottom: auto;
+    max-height: calc(100% - 118px);
+    padding: 0.7rem 0.9rem 0;
+    gap: 0.45rem;
+  }
+
+  body.game-mode .ew .hero-card .bio {
+    display: none;
+  }
+
+  body.game-mode .ew .hero-card > .btn.primary {
+    position: sticky;
+    bottom: 0;
+    flex: 0 0 auto;
+    margin: 0 -0.9rem;
+    border-radius: 0 0 5px 5px;
+    box-shadow: 0 -10px 14px rgba(17, 14, 12, 0.95);
+  }
+
+  body.game-mode .ew .hero-strip {
+    left: calc(env(safe-area-inset-left, 0px) + 8px);
+    right: calc(env(safe-area-inset-right, 0px) + 8px);
+  }
+
+  body.game-mode .ew .hero-tab {
+    flex-basis: 104px;
+    padding: 0.25rem 0.55rem;
+  }
+
+  body.game-mode .ew .title {
+    gap: 0.7rem;
+    padding-left: calc(env(safe-area-inset-left, 0px) + 3.6rem);
+    overflow-y: auto;
+    justify-content: safe center;
+  }
+
+  body.game-mode .ew .logo-flame {
+    display: none;
+  }
+
+  body.game-mode .ew .logo h1 {
+    font-size: 2.6rem;
+  }
+
+  body.game-mode .ew .menu {
+    gap: 0.4rem;
+  }
+
+  body.game-mode .ew .menu .btn.big {
+    padding-top: 0.35rem;
+    padding-bottom: 0.35rem;
+  }
+
+  body.game-mode .ew .veil .sheet {
+    max-height: calc(100% - 16px);
+    overflow-y: auto;
+  }
+}

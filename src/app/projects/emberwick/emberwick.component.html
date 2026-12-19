@@ -1,4 +1,4 @@
-<div class="ew" [class.fs]="isFullscreen" [class.dragging]="drag?.active" (contextmenu)="onContext($event)">
+<div class="ew" [class.fs]="isFullscreen" [class.dragging]="drag?.active" (contextmenu)="onContext($event)" (pointerdown)="touchWake()">
   <div class="stage" #stage>
     <canvas #canvas class="scene"></canvas>
     <div class="floaters" #floaters></div>
@@ -8,12 +8,12 @@
       @if (screen !== 'title') {
         <button class="chip" type="button" (click)="toTitle()" title="Save and return to the title">Menu</button>
       } @else {
-        <a class="chip" routerLink="/projects">Back</a>
+        <a class="chip chip-back" routerLink="/projects">Back</a>
       }
       <button class="chip" type="button" (click)="showHelp = true">Rules</button>
       <button class="chip" type="button" (click)="toggleMute()">{{ profile.muted ? 'Sound off' : 'Sound on' }}</button>
       <button class="chip" type="button" (click)="toggleQuality()" title="Rendering quality">{{ profile.quality === 'high' ? 'Fine' : 'Fast' }}</button>
-      <button class="chip" type="button" (click)="toggleFullscreen()">{{ isFullscreen ? 'Window' : 'Full' }}</button>
+      <button class="chip chip-full" type="button" (click)="toggleFullscreen()">{{ isFullscreen ? 'Window' : 'Full' }}</button>
     </div>
 
     @if (webglError) {
