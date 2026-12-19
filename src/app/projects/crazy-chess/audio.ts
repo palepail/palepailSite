@@ -1,5 +1,6 @@
-// Sound effects for Crazy Chess, synthesized with Web Audio (no sound files).
-// Every sound is a few oscillators and bursts of filtered noise.
+// Sound effects and music for Crazy Chess, synthesized with Web Audio (no sound files).
+// Every sound is a few oscillators and bursts of filtered noise; the music is a short tune
+// written out as notes below and played on a loop.
 
 export type Sfx =
   | 'select'
@@ -44,10 +45,43 @@ interface NoiseOptions {
   q?: number;
 }
 
+// ── The tune ───────────────────────────────────────────────────────────────────────────────────
+// Eight bars of eight steps (quavers), in A minor: a bouncing bass, an off-beat pluck on the
+// chord, and a melody on top. Notes are MIDI numbers; 0 is a rest.
+
+const STEP_SECONDS = 60 / 112 / 2;
+/** Root of each bar's chord, and whether it is major. */
+const BARS: Array<{ root: number; major: boolean }> = [
+  { root: 45, major: false }, // A minor
+  { root: 45, major: false },
+  { root: 41, major: true }, // F
+  { root: 41, major: true },
+  { root: 48, major: true }, // C
+  { root: 43, major: true }, // G
+  { root: 40, major: true }, // E
+  { root: 40, major: true },
+];
+const MELODY: number[] = [
+  69, 0, 72, 0, 76, 0, 72, 0,
+  74, 76, 74, 72, 69, 0, 0, 0,
+  65, 0, 69, 0, 72, 0, 69, 0,
+  74, 72, 69, 65, 69, 0, 0, 0,
+  67, 0, 72, 0, 76, 0, 79, 0,
+  77, 76, 74, 71, 67, 0, 71, 0,
+  68, 0, 71, 0, 76, 0, 74, 0,
+  72, 71, 68, 64, 0, 0, 0, 0,
+];
+const hz = (midi: number) => 440 * 2 ** ((midi - 69) / 12);
+
 export class ChessAudio {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
+  private musicBus: GainNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
+  private musicTimer: ReturnType<typeof setInterval> | null = null;
+  private step = 0;
+  private nextTime = 0;
+  /** Sound effects off. (Music has its own switch: it only plays between startMusic and stopMusic.) */
   muted = false;
 
   /**
@@ -55,7 +89,6 @@ export class ChessAudio {
    * every sound here follows one, and a context that starts suspended is resumed.
    */
   private context(): AudioContext | null {
-    if (this.muted) return null;
     if (!this.ctx) {
       const Ctor =
         typeof window !== 'undefined'
@@ -70,6 +103,9 @@ export class ChessAudio {
       this.master = this.ctx.createGain();
       this.master.gain.value = 0.5;
       this.master.connect(this.ctx.destination);
+      this.musicBus = this.ctx.createGain();
+      this.musicBus.gain.value = 0.32;
+      this.musicBus.connect(this.master);
     }
     if (this.ctx.state === 'suspended') void this.ctx.resume().catch(() => {});
     return this.ctx;
@@ -115,8 +151,86 @@ export class ChessAudio {
     source.start(start, Math.random() * 0.5, seconds + 0.05);
   }
 
+  /** One note of the tune, at an exact time on the audio clock. */
+  private note(freq: number, start: number, seconds: number, type: OscillatorType, peak: number): void {
+    const ctx = this.ctx!;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, start);
+    gain.gain.setValueAtTime(0.0001, start);
+    gain.gain.exponentialRampToValueAtTime(peak, start + 0.012);
+    gain.gain.exponentialRampToValueAtTime(0.0001, start + seconds);
+    osc.connect(gain).connect(this.musicBus!);
+    osc.start(start);
+    osc.stop(start + seconds + 0.02);
+  }
+
+  /** Queue up the notes for one step of the tune. */
+  private scheduleStep(step: number, at: number): void {
+    const bar = BARS[Math.floor(step / 8) % BARS.length];
+    const beat = step % 8;
+    const third = bar.major ? 4 : 3;
+    // Bass: root on the first and third beats, the fifth on the second and fourth.
+    if (beat % 2 === 0) {
+      const low = beat % 4 === 0 ? bar.root : bar.root + 7;
+      this.note(hz(low), at, STEP_SECONDS * 1.6, 'triangle', 0.5);
+    } else {
+      // Off-beat pluck: the chord, an octave up.
+      for (const interval of [12, 12 + third, 19]) {
+        this.note(hz(bar.root + interval), at, STEP_SECONDS * 0.7, 'triangle', 0.1);
+      }
+    }
+    const melody = MELODY[step % MELODY.length];
+    if (melody) {
+      this.note(hz(melody), at, STEP_SECONDS * 1.5, 'square', 0.09);
+      this.note(hz(melody + 12), at, STEP_SECONDS * 0.8, 'sine', 0.05);
+    }
+  }
+
+  /** Keep the tune a quarter of a second ahead of the audio clock. */
+  private pump(): void {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running') return;
+    // After a pause (a hidden tab, a suspended context) pick up from now rather than catch up.
+    if (this.nextTime < ctx.currentTime) this.nextTime = ctx.currentTime + 0.05;
+    while (this.nextTime < ctx.currentTime + 0.25) {
+      this.scheduleStep(this.step, this.nextTime);
+      this.step = (this.step + 1) % MELODY.length;
+      this.nextTime += STEP_SECONDS;
+    }
+  }
+
+  get musicPlaying(): boolean {
+    return this.musicTimer !== null;
+  }
+
+  /** Start the background tune (from the top). Does nothing if it is already playing. */
+  startMusic(): void {
+    if (this.musicTimer !== null || !this.context()) return;
+    this.step = 0;
+    this.nextTime = 0;
+    this.musicBus!.gain.cancelScheduledValues(this.ctx!.currentTime);
+    this.musicBus!.gain.setValueAtTime(0.32, this.ctx!.currentTime);
+    this.musicTimer = setInterval(() => this.pump(), 80);
+    this.pump();
+  }
+
+  stopMusic(): void {
+    if (this.musicTimer === null) return;
+    clearInterval(this.musicTimer);
+    this.musicTimer = null;
+    // Notes already queued are a quarter of a second at most; fade them rather than cut them.
+    if (this.ctx && this.musicBus) {
+      const now = this.ctx.currentTime;
+      this.musicBus.gain.cancelScheduledValues(now);
+      this.musicBus.gain.setValueAtTime(this.musicBus.gain.value, now);
+      this.musicBus.gain.linearRampToValueAtTime(0, now + 0.2);
+    }
+  }
+
   play(name: Sfx): void {
-    if (!this.context()) return;
+    if (this.muted || !this.context()) return;
     switch (name) {
       case 'select':
         this.tone(660, 0.07, { type: 'triangle', gain: 0.12 });
@@ -205,9 +319,12 @@ export class ChessAudio {
   }
 
   dispose(): void {
+    if (this.musicTimer !== null) clearInterval(this.musicTimer);
+    this.musicTimer = null;
     void this.ctx?.close().catch(() => {});
     this.ctx = null;
     this.master = null;
+    this.musicBus = null;
     this.noiseBuffer = null;
   }
 }

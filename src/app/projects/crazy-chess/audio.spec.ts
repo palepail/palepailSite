@@ -8,7 +8,13 @@ const ALL: Sfx[] = [
 /** Just enough of Web Audio to count what a sound asks for. */
 function fakeAudio() {
   const started: string[] = [];
-  const param = () => ({ value: 0, setValueAtTime() {}, exponentialRampToValueAtTime() {} });
+  const param = () => ({
+    value: 0,
+    setValueAtTime() {},
+    exponentialRampToValueAtTime() {},
+    linearRampToValueAtTime() {},
+    cancelScheduledValues() {},
+  });
   const node = (kind: string) => ({
     type: '',
     buffer: null,
@@ -65,10 +71,26 @@ describe('Crazy Chess sounds', () => {
     expect(started.length).toBe(0);
   });
 
+  it('plays the tune until it is stopped, whether or not sound effects are muted', () => {
+    const { FakeContext, started } = fakeAudio();
+    (window as unknown as { AudioContext?: unknown }).AudioContext = FakeContext;
+    const audio = new ChessAudio();
+    audio.muted = true;
+    audio.startMusic();
+    expect(audio.musicPlaying).toBe(true);
+    expect(started.filter((kind) => kind === 'osc').length).toBeGreaterThan(0);
+    audio.startMusic(); // already playing: no second tune on top
+    audio.stopMusic();
+    expect(audio.musicPlaying).toBe(false);
+    audio.dispose();
+  });
+
   it('does nothing, without throwing, where there is no Web Audio', () => {
     (window as unknown as { AudioContext?: unknown }).AudioContext = undefined;
     const audio = new ChessAudio();
     expect(() => ALL.forEach((name) => audio.play(name))).not.toThrow();
+    expect(() => audio.startMusic()).not.toThrow();
+    expect(audio.musicPlaying).toBe(false);
     expect(() => audio.dispose()).not.toThrow();
   });
 });

@@ -176,6 +176,7 @@ export class CrazyChessComponent implements OnInit, OnDestroy {
 
   private readonly audio = new ChessAudio();
   readonly sound = signal(true);
+  readonly music = signal(true);
 
   /** The animated 3D board, or the flat one. */
   readonly view = signal<'3d' | '2d'>('3d');
@@ -409,6 +410,14 @@ export class CrazyChessComponent implements OnInit, OnDestroy {
       const flipped = this.flipped();
       untracked(() => this.present(state, moves, flipped));
     });
+    // The tune plays while a game is on screen.
+    effect(() => {
+      const playing = this.screen() === 'game' && this.music();
+      untracked(() => {
+        if (playing) this.audio.startMusic();
+        else this.audio.stopMusic();
+      });
+    });
     // The end of the game, and a king coming under attack, are heard on either board.
     effect(() => {
       const winner = this.winner();
@@ -561,6 +570,11 @@ export class CrazyChessComponent implements OnInit, OnDestroy {
     if (this.sound()) this.audio.play('select');
   }
 
+  toggleMusic(): void {
+    this.music.update((on) => !on);
+    this.saveSetup();
+  }
+
   setView(view: '3d' | '2d'): void {
     this.view.set(view);
     this.saveSetup();
@@ -576,6 +590,7 @@ export class CrazyChessComponent implements OnInit, OnDestroy {
         level?: Level;
         view?: string;
         sound?: boolean;
+        music?: boolean;
       } | null;
       if (saved?.rules) {
         const rules = { ...NO_RULES };
@@ -589,6 +604,7 @@ export class CrazyChessComponent implements OnInit, OnDestroy {
         this.sound.set(false);
         this.audio.muted = true;
       }
+      if (saved?.music === false) this.music.set(false);
     } catch {
       // A damaged save just means the defaults.
     }
@@ -618,6 +634,7 @@ export class CrazyChessComponent implements OnInit, OnDestroy {
         level: this.level(),
         view: this.view(),
         sound: this.sound(),
+        music: this.music(),
       }),
     );
   }
