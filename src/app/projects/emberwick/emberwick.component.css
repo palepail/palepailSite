@@ -315,14 +315,21 @@
     flex-direction: column;
     justify-content: center;
     gap: 1.6rem;
-    padding: 0 clamp(1.2rem, 6vw, 5rem);
-    width: min(520px, 100%);
+    /* Sized from the game's own width (cqw), not the window's: the game can sit in a narrow
+       column of a wide window, and vw then made the title wider than this panel. */
+    padding: 0 clamp(1.2rem, 6cqw, 5rem);
+    width: min(620px, 100%);
     background: linear-gradient(90deg, rgba(6, 5, 4, 0.86) 0%, rgba(6, 5, 4, 0.55) 65%, transparent 100%);
   }
 
   .logo {
     h1 {
-      font-size: clamp(3.2rem, 7vw, 5.2rem);
+      font-size: clamp(2.5rem, 12.5cqw, 5.2rem);
+      /* The gradient is painted on the heading's box and clipped to the letters, so any letter
+         outside the box would vanish: keep the box as wide as the word. */
+      width: max-content;
+      max-width: none;
+      white-space: nowrap;
       font-weight: 700;
       line-height: 0.9;
       letter-spacing: 0.02em;
@@ -338,6 +345,7 @@
       font-style: italic;
       color: var(--dim);
       font-size: 1.05rem;
+      text-wrap: balance;
     }
   }
 
@@ -1325,6 +1333,15 @@
     &.late {
       color: #e8756a;
     }
+
+    .sudden {
+      display: block;
+      font-size: 0.72rem;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      text-align: right;
+      animation: ew-flicker 1.6s infinite;
+    }
   }
 
   .battle-bottom {
@@ -1847,4 +1864,10 @@
   18% { opacity: 1; letter-spacing: 0.06em; }
   80% { opacity: 1; }
   100% { opacity: 0; }
+}
+
+.ew.dragging .inspect {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.12s;
 }

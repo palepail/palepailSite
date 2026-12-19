@@ -442,22 +442,25 @@ test('charge action stays bounded', () => {
 test('fatigue ends every fight by maxTime; healing halved', () => {
   const r = run([unit('a', { maxHp: 100 }, [])], [unit('b', { maxHp: 100 }, [])], 1);
   check(r.battle.done && r.battle.time <= 40, `idle 100hp fight ends by fatigue: t=${r.battle.time}`);
-  eq(r.battle.winner, 1, 'double KO goes to side 1');
+  eq(r.battle.winner, 0, 'double KO goes to the player (side 0)');
   eq(of(r.events, 'fatigue')[0], { e: 'fatigue', t: BATTLE.fatigueStart, level: 1 }, 'first fatigue pulse');
-  eq(dmgTo(r.events, 0, 'fatigue').slice(0, 3).map((d) => d.amount), [2, 8, 18], 'fatigue damage');
+  eq(dmgTo(r.events, 0, 'fatigue').slice(0, 3).map((d) => d.amount), [4, 12, 24], 'sudden death damage: level² × 2 plus 2% of max hp per level');
   const im = (): UnitBuild => unit('im', { maxHp: 1e7, regen: 1e6, armor: 1e5, dodge: 60 }, [sword(1), src(undefined, [eff('fatal', [{ t: 'heal', amount: 1e9 }])])]);
   const r2 = run([im()], [im()], 1);
-  check(r2.battle.done && r2.battle.time <= BATTLE.maxTime + 1e-6, `immortals stop at maxTime: ${r2.battle.time}`);
+  check(r2.battle.done && r2.battle.time < BATTLE.maxTime - 5, `sudden death ends even immortals, well before maxTime: ${r2.battle.time}`);
   eq(of(r2.events, 'end').length, 1, 'end once');
-  // timeout: higher hp fraction wins
+  // two huge units: the one that has taken more damage falls first
   const r3 = run([unit('a', { maxHp: 1e7 }, [sword(50000)])], [unit('b', { maxHp: 1e7 }, [sword(10)])], 1);
-  eq([r3.battle.winner, r3.battle.time], [0, BATTLE.maxTime], 'timeout winner by hp fraction');
-  // healing halved under fatigue
+  check(r3.battle.winner === 0 && r3.battle.time < BATTLE.maxTime, `the less hurt side outlasts sudden death: t=${r3.battle.time}`);
+  // healing fades out in sudden death
   const healer = src(1, [eff('use', [{ t: 'heal', amount: 10 }])]);
   const r4 = run([unit('a', { maxHp: 5000 }, [healer])], [unit('b', { maxHp: 5000 }, [atStart([{ t: 'damage', amount: 2000, kind: 'pure' }])])], 1);
   const heals = of(r4.events, 'heal');
   check(heals.filter((h) => h.t < 29.9).every((h) => h.amount === 10), 'full heals before fatigue');
-  check(heals.filter((h) => h.t > 30.05).length > 3 && heals.filter((h) => h.t > 30.05).every((h) => h.amount === 5), 'halved heals in fatigue');
+  const late = heals.filter((h) => h.t > 30.05);
+  check(late.length > 3 && late.every((h) => h.amount < 10), 'smaller heals in sudden death');
+  check(late.every((h, i) => i === 0 || h.amount <= late[i - 1].amount), 'heals keep shrinking');
+  check(!heals.some((h) => h.t > BATTLE.fatigueStart + BATTLE.fatigueEvery * BATTLE.suddenHealFade), 'no healing once it has faded out');
   for (let seed = 1; seed <= 40; seed++) {
     const [a, b] = midFight();
     const s = simulate(a, b, seed);

@@ -1,6 +1,6 @@
 import { ITEM_BY_ID } from './content';
 import { itemAtLevel, levelPower } from './forge';
-import { buyInto, combine, combinePlan, newRun, sanitizeGhost, sellValue, snapshot } from './run';
+import { ECON, buy, buyInto, combine, combinePlan, newRun, sanitizeGhost, sellValue, snapshot } from './run';
 import type { RunState } from './types';
 
 function freshRun(): RunState {
@@ -9,6 +9,41 @@ function freshRun(): RunState {
   run.bench = [];
   return run;
 }
+
+describe('buying', () => {
+  const offer = (run: RunState, id: string, price = 3) => {
+    run.shop = [{ key: 1, id, price, sold: false, frozen: false, sale: false }];
+    run.gold = 20;
+  };
+
+  it('puts an item in the backpack when there is room', () => {
+    const run = freshRun();
+    offer(run, 'censer');
+    const res = buy(run, 1);
+    expect(res.ok && res.placed).toBe(true);
+    expect(run.items.map((i) => i.id)).toEqual(['censer']);
+    expect(run.gold).toBe(17);
+  });
+
+  it('puts it straight on the bench when asked to, even with room in the backpack', () => {
+    const run = freshRun();
+    offer(run, 'censer');
+    const res = buy(run, 1, undefined, true);
+    expect(res.ok && !res.placed).toBe(true);
+    expect(run.items).toEqual([]);
+    expect(run.bench.map((b) => b.id)).toEqual(['censer']);
+    expect(run.shop[0].sold).toBe(true);
+  });
+
+  it('refuses a bench purchase when the bench is full, and takes no gold', () => {
+    const run = freshRun();
+    for (let i = 0; i < ECON.benchSize; i++) run.bench.push({ uid: 50 + i, id: 'tinderbox' });
+    offer(run, 'censer');
+    expect(buy(run, 1, undefined, true)).toEqual({ ok: false, reason: 'space' });
+    expect(run.gold).toBe(20);
+    expect(run.shop[0].sold).toBe(false);
+  });
+});
 
 describe('forging and fusion', () => {
   it('forges two copies at the same level, up to ★3', () => {

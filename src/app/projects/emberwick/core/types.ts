@@ -524,11 +524,23 @@ export const BATTLE = {
   step: 0.1,
   /** Statuses tick every this many seconds. */
   tick: 1,
-  /** Fatigue starts after this many seconds… */
+  /**
+   * Sudden death (called "fatigue" in the code) starts after this many seconds, so two builds
+   * that can't hurt each other don't stall forever…
+   */
   fatigueStart: 30,
-  /** …and every 2s after that all units take level² × 2 pure damage and healing is halved. */
+  /**
+   * …and every 2s after that it deepens a level. Each level every unit takes level² × 2 damage
+   * plus `suddenPct` × level percent of its own maximum health, past any barrier…
+   */
   fatigueEvery: 2,
-  /** Hard stop: the side with the higher hp fraction wins. */
+  suddenPct: 2,
+  /** …while healing fades away, reaching nothing at this level. */
+  suddenHealFade: 8,
+  /**
+   * A backstop that sudden death should always beat: the side with the higher hp fraction wins
+   * (the player, if level).
+   */
   maxTime: 75,
   armorK: 60,
   baseCritBonus: 50,

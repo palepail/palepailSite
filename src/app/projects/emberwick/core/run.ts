@@ -508,12 +508,24 @@ export function toggleFreeze(run: RunState, key: number): void {
 
 export type BuyResult = { ok: true; uid: number; placed: boolean } | { ok: false; reason: 'gold' | 'space' | 'gone' };
 
-/** Buy an offer. It lands in the backpack if it fits (at `at` if given), otherwise on the bench. */
-export function buy(run: RunState, key: number, at?: { x: number; y: number; rot: boolean }): BuyResult {
+/**
+ * Buy an offer. It lands in the backpack if it fits (at `at` if given), otherwise on the bench.
+ * With `toBench` it goes straight to the bench, for a player who dropped it there on purpose.
+ */
+export function buy(
+  run: RunState,
+  key: number,
+  at?: { x: number; y: number; rot: boolean },
+  toBench = false,
+): BuyResult {
   const offer = run.shop.find((s) => s.key === key);
   if (!offer || offer.sold) return { ok: false, reason: 'gone' };
   if (run.gold < offer.price) return { ok: false, reason: 'gold' };
-  const spot = at && canPlace(run, offer.id, at.x, at.y, at.rot) ? at : findSpot(run, offer.id);
+  const spot = toBench
+    ? null
+    : at && canPlace(run, offer.id, at.x, at.y, at.rot)
+      ? at
+      : findSpot(run, offer.id);
   if (!spot && run.bench.length >= ECON.benchSize) return { ok: false, reason: 'space' };
   run.gold -= offer.price;
   offer.sold = true;

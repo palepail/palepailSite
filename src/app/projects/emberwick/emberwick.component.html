@@ -1,4 +1,4 @@
-<div class="ew" [class.fs]="isFullscreen" (contextmenu)="onContext($event)">
+<div class="ew" [class.fs]="isFullscreen" [class.dragging]="drag?.active" (contextmenu)="onContext($event)">
   <div class="stage" #stage>
     <canvas #canvas class="scene"></canvas>
     <div class="floaters" #floaters></div>
@@ -207,7 +207,7 @@
           </div>
           <div class="offers-foot">
             <button class="btn" type="button" (click)="doReroll()" [disabled]="r.gold < rerollPrice">Reroll <span class="coin"></span>{{ rerollPrice }}</button>
-            <span class="dim hint">Drag an item into your backpack to buy it. Double-click buys too. <kbd>R</kbd> rotates.</span>
+            <span class="dim hint">Drag an item into your backpack or onto the bench to buy it. Drop it on a copy to forge, or on a recipe partner to fuse. Double-click buys too. <kbd>R</kbd> rotates.</span>
           </div>
         </div>
 
@@ -452,7 +452,12 @@
 
       <div class="battle-top">
         <div class="tb-round"><span class="eyebrow">{{ run?.mode === 'arena' ? 'The Rival Fire' : 'The Descent' }}</span><b>{{ roundLabel }}</b></div>
-        <div class="clock" [class.late]="b.fatigueLevel > 0">{{ b.time | number: '1.0-0' }}s</div>
+        <div class="clock" [class.late]="b.fatigueLevel > 0">
+          @if (b.fatigueLevel > 0) {
+            <span class="sudden">Sudden death</span>
+          }
+          {{ b.time | number: '1.0-0' }}s
+        </div>
       </div>
 
       <div class="battle-bottom">
@@ -618,7 +623,7 @@
             <li><b>Every fifth room is a boss.</b> Beat it and choose a boon: a permanent gift that takes no room.</li>
             <li><b>Lose a fight, lose a life.</b> In the Descent you face the same room again. At the Rival Fire you move on to the next rival.</li>
             <li><b>The Rival Fire</b> pits you against builds other players carried at the same point. Yours is left behind for them, too. Both fighters get extra health there, more each bout, so duels last long enough to matter.</li>
-            <li>Fights that drag past 30 seconds start to <b>gutter</b>: everyone takes growing damage and healing is halved.</li>
+            <li>A fight that reaches 30 seconds goes to <b>sudden death</b>: everyone takes damage that grows every two seconds, and healing fades to nothing, until one side is left. If both fall at the same moment, you win.</li>
           </ul>
           <div class="status-key">
             @for (s of statusList; track s.id) {

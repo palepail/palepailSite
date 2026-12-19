@@ -331,19 +331,23 @@ export class Battle {
       this.fatigueLevel++;
       this.eventCount++;
       if (this.rec) this.out.push({ e: 'fatigue', t: this.time, level: this.fatigueLevel });
-      const amount = this.fatigueLevel * this.fatigueLevel * 2;
+      // A flat part that bites small monsters, and a share of each unit's own maximum health
+      // that no amount of bulk can outlast: ten levels of it add up to more than everything.
+      const flat = this.fatigueLevel * this.fatigueLevel * 2;
+      const share = (BATTLE.suddenPct * this.fatigueLevel) / 100;
       for (let i = 0; i < order.length; i++) {
         const u = order[i];
         if (!u.alive) continue;
+        const amount = flat + Math.ceil(u.stats.maxHp * share);
         this.hpDamage(u, amount, false, 'fatigue', null, 'fatigue', null, false);
         this.vitals(u, null);
       }
     }
 
-    // End of battle.
-    if (alive[0] === 0) this.finish(1);
-    else if (alive[1] === 0) this.finish(0);
-    else if (this.stepCount >= this.maxSteps) this.finish(this.hpFraction(0) > this.hpFraction(1) ? 0 : 1);
+    // End of battle. If both sides fall in the same step, the player (side 0) takes it.
+    if (alive[1] === 0) this.finish(0);
+    else if (alive[0] === 0) this.finish(1);
+    else if (this.stepCount >= this.maxSteps) this.finish(this.hpFraction(0) >= this.hpFraction(1) ? 0 : 1);
 
     const produced = this.out;
     this.out = NO_EVENTS;
@@ -1075,7 +1079,10 @@ export class Battle {
   private heal(u: Unit, amount: number, lifesteal: boolean, key: string): void {
     if (!u.alive || !(amount > 0)) return;
     let n = amount;
-    if (this.fatigueLevel > 0) n = Math.round(n * 0.5);
+    // In sudden death healing fades level by level until there is none, so nothing can out-heal it.
+    if (this.fatigueLevel > 0) {
+      n = Math.round(n * Math.max(0, 1 - this.fatigueLevel / BATTLE.suddenHealFade));
+    }
     const room = u.stats.maxHp - u.hp;
     if (n > room) n = room;
     if (n <= 0) return;

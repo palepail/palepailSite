@@ -793,18 +793,26 @@ export class EmberwickComponent implements AfterViewInit, OnDestroy {
     this.afterChange();
   }
 
-  buyOffer(key: number, at?: { x: number; y: number; rot: boolean }): void {
+  buyOffer(key: number, at?: { x: number; y: number; rot: boolean }, toBench = false): void {
     const run = this.run;
     if (!run) return;
-    const res = buy(run, key, at);
+    const res = buy(run, key, at, toBench);
     if (!res.ok) {
       this.sfx('error');
-      this.say(res.reason === 'gold' ? 'Not enough gold.' : res.reason === 'space' ? 'No room. Buy backpack space or sell something.' : 'Already sold.');
+      this.say(
+        res.reason === 'gold'
+          ? 'Not enough gold.'
+          : res.reason === 'space'
+            ? toBench
+              ? 'The bench is full.'
+              : 'No room. Buy backpack space or sell something.'
+            : 'Already sold.',
+      );
       return;
     }
     this.sfx('buy');
     this.arena?.cue('coin');
-    if (!res.placed) this.say('No room in the backpack: it waits on the bench.');
+    if (!res.placed && !toBench) this.say('No room in the backpack: it waits on the bench.');
     const offer = run.shop.find((o) => o.key === key);
     if (offer) this.inspect = { kind: 'item', def: ITEM_BY_ID[offer.id], uid: res.uid, key: -1, where: res.placed ? 'pack' : 'bench' };
     this.afterChange();
@@ -1022,7 +1030,11 @@ export class EmberwickComponent implements AfterViewInit, OnDestroy {
     }
     const zone = under?.closest('[data-drop]')?.getAttribute('data-drop');
     if (zone === 'sell' && d.from !== 'shop') d.over = 'sell';
-    else if (zone === 'bench' && d.from === 'pack') d.over = 'bench';
+    else if (zone === 'bench' && d.from !== 'bench') {
+      // From the backpack: set it aside. From the shop: buy it straight onto the bench.
+      d.over = 'bench';
+      d.valid = d.from !== 'shop' || run.gold >= this.offerPrice(d.key);
+    }
   }
 
   private onDragUp = (): void => {
@@ -1055,7 +1067,10 @@ export class EmberwickComponent implements AfterViewInit, OnDestroy {
       this.sfx('error');
       if (d.from === 'shop' && run.gold < this.offerPrice(d.key)) this.say('Not enough gold.');
     } else if (d.over === 'sell') this.sellItem(d.uid);
-    else if (d.over === 'bench') this.stashItem(d.uid);
+    else if (d.over === 'bench') {
+      if (d.from === 'shop') this.buyOffer(d.key, undefined, true);
+      else this.stashItem(d.uid);
+    }
     this.endDrag(true);
   };
 
@@ -1227,9 +1242,10 @@ export class EmberwickComponent implements AfterViewInit, OnDestroy {
           break;
         case 'fatigue':
           this.sfx('fatigue');
-          this.banner = 'The light gutters';
+          if (ev.level !== 1) break; // announced once, when it begins
+          this.banner = 'Sudden death';
           setTimeout(() => {
-            if (this.banner === 'The light gutters') {
+            if (this.banner === 'Sudden death') {
               this.banner = '';
               this.cdr.markForCheck();
             }
