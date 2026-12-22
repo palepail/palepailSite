@@ -5,7 +5,7 @@
       <header class="fs-head">
         <div>
           <h1>Fiddlesticks</h1>
-          <p class="fs-lede">Play your violin into the microphone. The notes come down the string they are played on, marked with the finger to use.</p>
+          <p class="fs-lede">Play your violin into the microphone. The notes come down the string they are played on, marked with the finger to use and whether it is flat, natural or sharp.</p>
         </div>
         <a routerLink="/arcade" class="fs-back">← Arcade</a>
       </header>
@@ -121,7 +121,26 @@
               <button type="button" [class.on]="settings().guide" [attr.aria-pressed]="settings().guide" (click)="set('guide', !settings().guide)">Guide tone</button>
             </div>
           </div>
+          <div class="fs-field">
+            <span>Guides</span>
+            <div class="fs-seg">
+              <button type="button" [class.on]="settings().bowing" [attr.aria-pressed]="settings().bowing" (click)="set('bowing', !settings().bowing)">Bow direction</button>
+              <button type="button" [class.on]="settings().fourth" [attr.aria-pressed]="settings().fourth" (click)="set('fourth', !settings().fourth)">4th finger</button>
+            </div>
+          </div>
         </div>
+        <p class="fs-note">
+          Each note shows the finger and whether its note is flat (♭), natural (♮) or sharp (♯), which is what places the finger: on the A string, 2♮ is a low second finger (C) and 2♯ a high one (C sharp).
+          @if (settings().bowing) {
+            Each note shows its bow stroke: <b>⊓</b> is a down bow (frog to tip), <b>V</b> an up bow. A thin sign means the same stroke carries on; a comma means lift and start again.
+          }
+          @if (settings().fourth) {
+            The fourth finger is suggested wherever it saves crossing to an open string and back.
+          }
+          @if (settings().bowing || settings().fourth) {
+            These are the usual conventions, not scored: the game hears pitch, not the bow or the finger.
+          }
+        </p>
         @if (settings().guide) {
           <p class="fs-note">Wear headphones with the guide tone on. Through speakers the microphone hears the guide and scores it as you.</p>
         }

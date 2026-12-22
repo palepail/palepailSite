@@ -83,8 +83,22 @@ describe('the violin', () => {
 
   it('describes a placement in words', () => {
     expect(describePlacement(placeOf(69)!)).toBe('open A');
-    expect(describePlacement(placeOf(66)!)).toBe('2nd finger on D');
-    expect(describePlacement(placeOf(72)!)).toBe('low 2nd finger on A');
+    expect(describePlacement(placeOf(66)!)).toBe('2nd finger on D (F sharp)');
+    expect(describePlacement(placeOf(72)!)).toBe('low 2nd finger on A (C natural)');
+  });
+
+  it('spells each finger\'s note with the accidental that places the finger', () => {
+    const at = (midi: number) => { const p = placeOf(midi)!; return p.digit + p.letter + p.accidental; };
+    // A string: B♭ and B under the first finger, C and C♯ under the second, D and D♯ under the third.
+    expect([70, 71, 72, 73, 74, 75].map(at)).toEqual(['1B♭', '1B♮', '2C♮', '2C♯', '3D♮', '3D♯']);
+    // E string: here the LOW first finger is the natural (F) and the high one the sharp.
+    expect([77, 78, 79, 80].map(at)).toEqual(['1F♮', '1F♯', '2G♮', '2G♯']);
+    // G and D strings: low first fingers are flats (A♭, E♭); the low second on D is F natural.
+    expect([56, 57, 58, 59].map(at)).toEqual(['1A♭', '1A♮', '2B♭', '2B♮']);
+    expect([63, 65, 66, 68].map(at)).toEqual(['1E♭', '2F♮', '2F♯', '3G♯']);
+    // The fourth finger and the open strings are naturals.
+    expect(at(83)).toBe('4B♮');
+    expect(at(69)).toBe('0A♮');
   });
 });
 

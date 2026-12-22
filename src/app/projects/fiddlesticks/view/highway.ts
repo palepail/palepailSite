@@ -3,10 +3,11 @@
  * down the lane of the string they are played on, marked with the finger to use, and are played
  * as they cross the line at the bottom. Under that is a tuner showing how close the note is.
  */
+import { Bow, describeBow } from '../engine/bowing';
 import { TimedNote } from '../engine/chart';
-import { noteName, pitchClass } from '../engine/pitch';
+import { noteName } from '../engine/pitch';
 import { Rating, Session } from '../engine/session';
-import { Placement, STRINGS, describePlacement, placeOf } from '../engine/violin';
+import { Placement, STRINGS, describePlacement, spelled } from '../engine/violin';
 
 export interface Frame {
   session: Session;
@@ -53,13 +54,18 @@ interface Pop {
 }
 
 export class Highway {
-  private readonly places: (Placement | null)[];
   private pops: Pop[] = [];
   private glow = [0, 0, 0, 0];
 
-  constructor(private readonly notes: readonly TimedNote[]) {
-    this.places = notes.map((n) => placeOf(n.midi));
-  }
+  /**
+   * @param places where each note is played (string and finger)
+   * @param bows the suggested bow stroke for each note, or null to leave bowing off the screen
+   */
+  constructor(
+    private readonly notes: readonly TimedNote[],
+    private readonly places: readonly (Placement | null)[],
+    private readonly bows: readonly Bow[] | null,
+  ) {}
 
   /** Draw one frame. `dt` is seconds since the last, for the animations. */
   draw(g: CanvasRenderingContext2D, w: number, h: number, f: Frame, dt: number): void {
@@ -213,10 +219,57 @@ export class Highway {
           g.stroke();
           if (r > 9) {
             g.fillStyle = '#15101f';
-            g.font = `700 ${Math.round(r * (place.finger.length > 1 || place.shifted ? 0.78 : 1.05))}px ${FONT}`;
-            g.textAlign = 'center';
             g.textBaseline = 'middle';
-            g.fillText(place.shifted ? pitchClass(note.midi) : place.finger, x0, y0 + 1);
+            if (place.shifted) {
+              // Above first position: the note itself.
+              g.font = `700 ${Math.round(r * 0.78)}px ${FONT}`;
+              g.textAlign = 'center';
+              g.fillText(spelled(place), x0, y0 + 1);
+            } else if (place.digit === 0) {
+              g.font = `700 ${Math.round(r * 1.05)}px ${FONT}`;
+              g.textAlign = 'center';
+              g.fillText('0', x0, y0 + 1);
+            } else {
+              // The finger, and beside it whether its note is flat, natural or sharp: that is what
+              // says where on the string the finger goes.
+              g.font = `700 ${Math.round(r * 1.05)}px ${FONT}`;
+              g.textAlign = 'right';
+              g.fillText(String(place.digit), x0 + r * 0.12, y0 + 1);
+              g.font = `700 ${Math.round(r * 0.78)}px ${FONT}`;
+              g.textAlign = 'left';
+              g.fillText(place.accidental, x0 + r * 0.14, y0 - r * 0.12);
+            }
+          }
+          // The bow stroke, in the signs printed music uses: a bracket for down, a V for up.
+          const bow = this.bows?.[i];
+          if (bow && r > 11) {
+            const size = Math.min(13, r * 0.6);
+            // Beside the note, not above it: above is where the next note is coming from.
+            const bx = x0 - r - size * 0.55 - 5;
+            const by = y0 + size / 2;
+            g.strokeStyle = i === target ? '#ffffff' : 'rgba(244,238,252,0.8)';
+            g.lineWidth = bow.hooked ? 1.5 : 2.5;
+            g.lineJoin = 'miter';
+            g.beginPath();
+            if (bow.dir === 'down') {
+              g.moveTo(bx - size * 0.55, by);
+              g.lineTo(bx - size * 0.55, by - size);
+              g.lineTo(bx + size * 0.55, by - size);
+              g.lineTo(bx + size * 0.55, by);
+            } else {
+              g.moveTo(bx - size * 0.55, by - size);
+              g.lineTo(bx, by);
+              g.lineTo(bx + size * 0.55, by - size);
+            }
+            g.stroke();
+            // A lift before the stroke is the comma printed music uses for a breath.
+            if (bow.retake) {
+              g.fillStyle = '#ffd36b';
+              g.font = `800 ${Math.round(size * 1.6)}px ${FONT}`;
+              g.textAlign = 'center';
+              g.textBaseline = 'alphabetic';
+              g.fillText(',', bx - size * 1.1, by - size * 0.1);
+            }
           }
         }
       }
@@ -274,10 +327,12 @@ export class Highway {
       g.textAlign = 'center';
       g.fillStyle = STRING_COLOURS[targetPlace.string];
       g.font = `800 ${Math.round(Math.min(34, tunerH * 0.26))}px ${FONT}`;
-      g.fillText(noteName(targetNote.midi), cx, ty + tunerH * 0.3);
+      // Spelled as the finger reads it (A♭ under the first finger on G, not G♯).
+      g.fillText(spelled(targetPlace) + (Math.floor(Math.round(targetNote.midi) / 12) - 1), cx, ty + tunerH * 0.3);
       g.fillStyle = '#b9aed2';
       g.font = `500 13px ${FONT}`;
-      g.fillText(describePlacement(targetPlace), cx, ty + tunerH * 0.3 + 18);
+      const bow = this.bows?.[target];
+      g.fillText(describePlacement(targetPlace) + (bow ? ' · ' + describeBow(bow) : ''), cx, ty + tunerH * 0.3 + 18);
     }
     // The gauge: a green band for "in tune", a needle for where the player is.
     g.fillStyle = 'rgba(255,255,255,0.1)';

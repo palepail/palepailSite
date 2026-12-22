@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, ElementRef, HostListener, OnDestroy
 import { RouterLink } from '@angular/router';
 import { FiddleAudio } from './audio/audio';
 import { LESSONS } from './content/lessons';
+import { planBowing, planFingering } from './engine/bowing';
 import { Chart, chartBeats, chartFromMidi, difficulty, melodyTracks, timeline } from './engine/chart';
 import { parseMidi } from './engine/midi';
 import { PitchSmoother, noteName } from './engine/pitch';
@@ -42,6 +43,10 @@ interface Settings {
   latency: number;
   /** Frequency of the A string, in Hz. */
   a4: number;
+  /** Show the suggested bow stroke on each note. */
+  bowing: boolean;
+  /** Suggest the fourth finger where it saves a string crossing. */
+  fourth: boolean;
 }
 
 interface Best {
@@ -60,7 +65,7 @@ const SETTINGS_KEY = 'fiddlesticks.settings';
 const BEST_KEY = 'fiddlesticks.best';
 const IMPORTS_KEY = 'fiddlesticks.imports';
 const BANK = 'assets/fiddlesticks/midi/';
-const DEFAULTS: Settings = { mode: 'play', speed: 1, strictness: 'normal', click: true, guide: false, latency: 90, a4: 440 };
+const DEFAULTS: Settings = { mode: 'play', speed: 1, strictness: 'normal', click: true, guide: false, latency: 90, a4: 440, bowing: true, fourth: false };
 const TOLERANCE: Record<Strictness, number> = { easy: 50, normal: 35, strict: 20 };
 
 function load<T>(key: string, fallback: T): T {
@@ -339,7 +344,7 @@ export class FiddlesticksComponent implements OnInit, OnDestroy {
       wait: s.mode === 'practice',
       leadIn: leadBeats * beat,
     });
-    this.highway = new Highway(notes);
+    this.highway = new Highway(notes, planFingering(item.chart, s.fourth), s.bowing ? planBowing(item.chart) : null);
     this.smoother.reset();
     this.lastBeat = -Infinity;
     this.nextTone = 0;
