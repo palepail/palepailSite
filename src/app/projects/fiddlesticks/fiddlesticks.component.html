@@ -1,0 +1,259 @@
+<div class="fs" [class.playing]="screen() === 'play'" (pointerdown)="wake()">
+  @switch (screen()) {
+    <!-- ════════════════════════════════════════════════════════════════════════ home -->
+    @case ('home') {
+      <header class="fs-head">
+        <div>
+          <h1>Fiddlesticks</h1>
+          <p class="fs-lede">Play your violin into the microphone. The notes come down the string they are played on, marked with the finger to use.</p>
+        </div>
+        <a routerLink="/arcade" class="fs-back">← Arcade</a>
+      </header>
+
+      <nav class="fs-tabs" aria-label="What to play">
+        <button type="button" [class.on]="tab() === 'basics'" (click)="tab.set('basics')">Basics</button>
+        <button type="button" [class.on]="tab() === 'drills'" (click)="tab.set('drills')">Drills</button>
+        <button type="button" [class.on]="tab() === 'songs'" (click)="tab.set('songs')">Songs</button>
+        <button type="button" class="fs-tuner-btn" (click)="openTuner()">Tuner</button>
+      </nav>
+
+      @if (tab() === 'basics') {
+        <p class="fs-note">New to the violin? Work down this list in order. Tune first: a violin that is out of tune cannot score.</p>
+      } @else if (tab() === 'songs') {
+        <p class="fs-note">
+          Every song here is in the public domain, and each map is built from a MIDI file.
+          <label class="fs-file">
+            Add your own MIDI file
+            <input type="file" accept=".mid,.midi,audio/midi" (change)="addFile($event)" />
+          </label>
+        </p>
+        @if (bankError()) {
+          <p class="fs-error" role="alert">{{ bankError() }}</p>
+        }
+        @if (importError()) {
+          <p class="fs-error" role="alert">{{ importError() }}</p>
+        }
+      }
+
+      <ul class="fs-list">
+        @for (item of items(); track item.id; let i = $index) {
+          <li>
+            <button type="button" class="fs-item" (click)="open(item)">
+              @if (item.group === 'basics') {
+                <span class="fs-num">{{ i + 1 }}</span>
+              }
+              <span class="fs-item-text">
+                <span class="fs-item-title">{{ item.title }}</span>
+                <span class="fs-item-sub">{{ item.sub }}</span>
+              </span>
+              <span class="fs-item-side">
+                <span class="fs-level" [attr.aria-label]="'Difficulty ' + item.level + ' of 5'">
+                  @for (d of dots; track d) {
+                    <i [class.on]="d <= item.level"></i>
+                  }
+                </span>
+                @if (best()[item.id]; as b) {
+                  <span class="fs-best" [attr.aria-label]="b.stars + ' stars'">{{ '★'.repeat(b.stars) }}<span class="fs-dim">{{ '★'.repeat(5 - b.stars) }}</span></span>
+                }
+              </span>
+              @if (item.imported) {
+                <span class="fs-remove" role="button" tabindex="0" aria-label="Remove this file" (click)="removeImport(item, $event)" (keydown.enter)="removeImport(item, $event)">×</span>
+              }
+            </button>
+          </li>
+        } @empty {
+          <li class="fs-empty">Loading songs…</li>
+        }
+      </ul>
+    }
+
+    <!-- ═══════════════════════════════════════════════════════════════════════ ready -->
+    @case ('ready') {
+      @if (selected(); as item) {
+        <header class="fs-head">
+          <div>
+            <h1>{{ item.title }}</h1>
+            <p class="fs-lede">{{ item.sub }} · {{ item.chart.notes.length }} notes · {{ tempo(item.chart) }} beats a minute · {{ duration(item.chart) }}</p>
+          </div>
+          <button type="button" class="fs-back" (click)="home()">← Back</button>
+        </header>
+
+        @if (item.tips.length) {
+          <ul class="fs-tips">
+            @for (tip of item.tips; track tip) {
+              <li>{{ tip }}</li>
+            }
+          </ul>
+        }
+
+        @if (item.parts && item.parts.length > 1) {
+          <label class="fs-field">
+            <span>Part to play</span>
+            <select (change)="choosePart($any($event.target).value)">
+              @for (p of item.parts; track p.index) {
+                <option [value]="p.index" [selected]="p.index === item.part">{{ p.name }} ({{ p.notes }} notes)</option>
+              }
+            </select>
+          </label>
+        }
+
+        <div class="fs-options">
+          <div class="fs-field">
+            <span>Speed</span>
+            <div class="fs-seg">
+              @for (sp of speeds; track sp) {
+                <button type="button" [class.on]="settings().speed === sp" (click)="set('speed', sp)">{{ percent(sp) }}%</button>
+              }
+            </div>
+          </div>
+          <div class="fs-field">
+            <span>Tuning</span>
+            <div class="fs-seg">
+              <button type="button" [class.on]="settings().strictness === 'easy'" (click)="set('strictness', 'easy')">Forgiving</button>
+              <button type="button" [class.on]="settings().strictness === 'normal'" (click)="set('strictness', 'normal')">Normal</button>
+              <button type="button" [class.on]="settings().strictness === 'strict'" (click)="set('strictness', 'strict')">Strict</button>
+            </div>
+          </div>
+          <div class="fs-field">
+            <span>Sound</span>
+            <div class="fs-seg">
+              <button type="button" [class.on]="settings().click" [attr.aria-pressed]="settings().click" (click)="set('click', !settings().click)">Click</button>
+              <button type="button" [class.on]="settings().guide" [attr.aria-pressed]="settings().guide" (click)="set('guide', !settings().guide)">Guide tone</button>
+            </div>
+          </div>
+        </div>
+        @if (settings().guide) {
+          <p class="fs-note">Wear headphones with the guide tone on. Through speakers the microphone hears the guide and scores it as you.</p>
+        }
+
+        @if (micError()) {
+          <p class="fs-error" role="alert">{{ micError() }}</p>
+        }
+
+        <div class="fs-actions">
+          <button type="button" class="fs-btn fs-primary" [disabled]="starting()" (click)="start('play')">
+            Play
+            <small>Keeps time. Scored.</small>
+          </button>
+          <button type="button" class="fs-btn" [disabled]="starting()" (click)="start('practice')">
+            Practice
+            <small>Waits for each note.</small>
+          </button>
+          <button type="button" class="fs-btn" [disabled]="starting()" (click)="start('watch')">
+            Watch
+            <small>Hear and see it played.</small>
+          </button>
+        </div>
+
+        <details class="fs-more">
+          <summary>Microphone settings</summary>
+          <label class="fs-field">
+            <span>Delay: {{ settings().latency }} ms</span>
+            <input type="range" min="0" max="300" step="10" [value]="settings().latency" (input)="set('latency', +$any($event.target).value)" />
+          </label>
+          <p class="fs-note">How long the game takes to hear you. Raise it if notes you play on time are marked late (wireless microphones and some phones are slow).</p>
+          <label class="fs-field">
+            <span>A string: {{ settings().a4 }} Hz</span>
+            <input type="range" min="430" max="446" step="1" [value]="settings().a4" (input)="set('a4', +$any($event.target).value)" />
+          </label>
+        </details>
+      }
+    }
+
+    <!-- ════════════════════════════════════════════════════════════════════════ play -->
+    @case ('play') {
+      <div class="fs-stage">
+        <canvas #stage aria-label="The notes to play"></canvas>
+        <div class="fs-controls">
+          <button type="button" (click)="togglePause()" [attr.aria-label]="paused() ? 'Resume' : 'Pause'">{{ paused() ? '▶' : '❚❚' }}</button>
+          <button type="button" (click)="restart()" aria-label="Start again">↻</button>
+          <button type="button" (click)="quit()" aria-label="Stop">■</button>
+        </div>
+      </div>
+    }
+
+    <!-- ═════════════════════════════════════════════════════════════════════ results -->
+    @case ('results') {
+      @if (summary(); as s) {
+        <header class="fs-head">
+          <div>
+            <h1>{{ selected()?.title }}</h1>
+            <p class="fs-lede">{{ settings().mode === 'watch' ? 'That is how it goes.' : settings().mode === 'practice' ? 'Practice run' : 'Played at ' + percent(settings().speed) + '% speed' }}</p>
+          </div>
+        </header>
+
+        @if (settings().mode !== 'watch') {
+          <div class="fs-result">
+            <div class="fs-stars" [attr.aria-label]="s.stars + ' stars out of 5'">{{ '★'.repeat(s.stars) }}<span class="fs-dim">{{ '★'.repeat(5 - s.stars) }}</span></div>
+            <div class="fs-big">{{ percent(s.accuracy) }}%</div>
+            <div class="fs-score">{{ s.score }} points · best run of {{ s.maxCombo }}</div>
+            <dl class="fs-counts">
+              <div><dt>Perfect</dt><dd>{{ s.counts.perfect }}</dd></div>
+              <div><dt>Good</dt><dd>{{ s.counts.good }}</dd></div>
+              <div><dt>OK</dt><dd>{{ s.counts.ok }}</dd></div>
+              <div><dt>Missed</dt><dd>{{ s.counts.miss }}</dd></div>
+            </dl>
+            @if (tuningAdvice()) {
+              <p class="fs-advice">{{ tuningAdvice() }}</p>
+            }
+          </div>
+        }
+
+        <div class="fs-actions">
+          <button type="button" class="fs-btn fs-primary" (click)="start(settings().mode === 'watch' ? 'play' : undefined)">
+            {{ settings().mode === 'watch' ? 'Now you play' : 'Again' }}
+          </button>
+          @if (nextItem(); as next) {
+            <button type="button" class="fs-btn" (click)="open(next)">Next: {{ next.title }}</button>
+          }
+          <button type="button" class="fs-btn" (click)="screen.set('ready')">Options</button>
+          <button type="button" class="fs-btn" (click)="home()">All {{ tab() }}</button>
+        </div>
+      }
+    }
+
+    <!-- ═══════════════════════════════════════════════════════════════════════ tuner -->
+    @case ('tuner') {
+      <header class="fs-head">
+        <div>
+          <h1>Tuner</h1>
+          <p class="fs-lede">Play one open string at a time and turn its peg or fine tuner until the needle sits in the middle.</p>
+        </div>
+        <button type="button" class="fs-back" (click)="home()">← Back</button>
+      </header>
+
+      @if (micError()) {
+        <p class="fs-error" role="alert">{{ micError() }}</p>
+      }
+
+      <div class="fs-tuner">
+        <div class="fs-tuner-note" [class.good]="tuner() && tuner()!.cents >= -5 && tuner()!.cents <= 5">{{ tuner()?.note ?? '–' }}</div>
+        <div class="fs-gauge" aria-hidden="true">
+          <span class="fs-gauge-mid"></span>
+          @if (tuner(); as t) {
+            <span class="fs-needle" [class.good]="t.cents >= -5 && t.cents <= 5" [style.left.%]="needle(t.cents)"></span>
+          }
+        </div>
+        <p class="fs-tuner-say" role="status">
+          @if (tuner(); as t) {
+            @if (t.cents >= -5 && t.cents <= 5) {
+              In tune
+            } @else {
+              {{ t.cents > 0 ? 'Too high: loosen it a little' : 'Too low: tighten it a little' }} ({{ t.cents > 0 ? '+' : '' }}{{ t.cents }} cents)
+            }
+          } @else {
+            Listening…
+          }
+        </p>
+        <div class="fs-strings">
+          @for (st of strings; track st.name; let i = $index) {
+            <button type="button" [class.on]="tuner()?.string === i" [style.--c]="stringColours[i]" (click)="playString(i)">
+              {{ st.name }}
+              <small>hear it</small>
+            </button>
+          }
+        </div>
+      </div>
+    }
+  }
+</div>

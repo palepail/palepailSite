@@ -73,6 +73,12 @@ export const routes: Routes = [
       import('./projects/crazy-chess/crazy-chess.component').then((m) => m.CrazyChessComponent),
   },
   {
+    path: 'arcade/fiddlesticks',
+    data: GAME,
+    loadComponent: () =>
+      import('./projects/fiddlesticks/fiddlesticks.component').then((m) => m.FiddlesticksComponent),
+  },
+  {
     path: 'arcade/minecraft-map',
     data: GAME,
     loadComponent: () =>

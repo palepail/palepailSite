@@ -23,23 +23,27 @@
 }
 
 /* Full-screen on a phone: fill the screen, and leave room for the close button in the corner. */
-:host-context(body.game-mode) .cc {
-  /* The page itself cannot scroll in game mode, so the game scrolls inside the screen. */
-  height: 100vh;
-  height: 100dvh;
-  overflow-y: auto;
-  -webkit-overflow-scrolling: touch;
-  overscroll-behavior: contain;
-  box-sizing: border-box;
-  border-radius: 0;
-  padding-top: calc(env(safe-area-inset-top, 0px) + 10px);
-  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 24px);
-  padding-left: calc(env(safe-area-inset-left, 0px) + 8px);
-  padding-right: calc(env(safe-area-inset-right, 0px) + 8px);
+@media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
+  :host-context(body.game-mode) .cc {
+    /* The page itself cannot scroll in game mode, so the game scrolls inside the screen. */
+    height: 100vh;
+    height: 100dvh;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
+    box-sizing: border-box;
+    border-radius: 0;
+    padding-top: calc(env(safe-area-inset-top, 0px) + 10px);
+    padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 24px);
+    padding-left: calc(env(safe-area-inset-left, 0px) + 8px);
+    padding-right: calc(env(safe-area-inset-right, 0px) + 8px);
+  }
 }
 
-:host-context(body.game-mode) .cc-head {
-  padding-left: 44px;
+@media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
+  :host-context(body.game-mode) .cc-head {
+    padding-left: 44px;
+  }
 }
 
 .cc-head {
@@ -813,22 +817,30 @@ svg path {
 }
 
 /* Full-screen on a phone, in a game: the board, both hands and the status fit one screen. */
-:host-context(body.game-mode) .cc.playing .cc-back {
-  display: none;
+@media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
+  :host-context(body.game-mode) .cc.playing .cc-back {
+    display: none;
+  }
 }
 
-:host-context(body.game-mode) .cc.playing .cc-head {
-  margin-bottom: 6px;
-  min-height: 36px;
-  align-items: center;
+@media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
+  :host-context(body.game-mode) .cc.playing .cc-head {
+    margin-bottom: 6px;
+    min-height: 36px;
+    align-items: center;
+  }
 }
 
-:host-context(body.game-mode) .cc.playing .cc-head h1 {
-  font-size: 1.3rem;
+@media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
+  :host-context(body.game-mode) .cc.playing .cc-head h1 {
+    font-size: 1.3rem;
+  }
 }
 
-:host-context(body.game-mode) .cc-table {
-  --board: min(100%, calc(100dvh - 230px));
+@media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
+  :host-context(body.game-mode) .cc-table {
+    --board: min(100%, calc(100dvh - 230px));
+  }
 }
 
 /* Held sideways: board on the left at full height, everything else beside it. */

@@ -1,0 +1,130 @@
+{
+  "songs": [
+    {
+      "id": "hot-cross-buns",
+      "title": "Hot Cross Buns",
+      "by": "Traditional",
+      "file": "hot-cross-buns.mid"
+    },
+    {
+      "id": "mary-had-a-little-lamb",
+      "title": "Mary Had a Little Lamb",
+      "by": "Traditional",
+      "file": "mary-had-a-little-lamb.mid"
+    },
+    {
+      "id": "twinkle",
+      "title": "Twinkle, Twinkle, Little Star",
+      "by": "Traditional",
+      "file": "twinkle.mid"
+    },
+    {
+      "id": "boil-em-cabbage-down",
+      "title": "Boil 'Em Cabbage Down",
+      "by": "Traditional fiddle tune",
+      "file": "boil-em-cabbage-down.mid"
+    },
+    {
+      "id": "lightly-row",
+      "title": "Lightly Row",
+      "by": "Traditional",
+      "file": "lightly-row.mid"
+    },
+    {
+      "id": "go-tell-aunt-rhody",
+      "title": "Go Tell Aunt Rhody",
+      "by": "Traditional",
+      "file": "go-tell-aunt-rhody.mid"
+    },
+    {
+      "id": "frere-jacques",
+      "title": "Frère Jacques",
+      "by": "Traditional",
+      "file": "frere-jacques.mid"
+    },
+    {
+      "id": "yankee-doodle",
+      "title": "Yankee Doodle",
+      "by": "Traditional",
+      "file": "yankee-doodle.mid"
+    },
+    {
+      "id": "ode-to-joy",
+      "title": "Ode to Joy",
+      "by": "Ludwig van Beethoven",
+      "file": "ode-to-joy.mid"
+    },
+    {
+      "id": "jingle-bells",
+      "title": "Jingle Bells",
+      "by": "James Lord Pierpont",
+      "file": "jingle-bells.mid"
+    },
+    {
+      "id": "when-the-saints",
+      "title": "When the Saints Go Marching In",
+      "by": "Traditional",
+      "file": "when-the-saints.mid"
+    },
+    {
+      "id": "oh-susanna",
+      "title": "Oh! Susanna",
+      "by": "Stephen Foster",
+      "file": "oh-susanna.mid"
+    },
+    {
+      "id": "auld-lang-syne",
+      "title": "Auld Lang Syne",
+      "by": "Traditional Scottish",
+      "file": "auld-lang-syne.mid"
+    },
+    {
+      "id": "amazing-grace",
+      "title": "Amazing Grace",
+      "by": "Traditional",
+      "file": "amazing-grace.mid"
+    },
+    {
+      "id": "happy-birthday",
+      "title": "Happy Birthday to You",
+      "by": "Patty and Mildred Hill",
+      "file": "happy-birthday.mid"
+    },
+    {
+      "id": "silent-night",
+      "title": "Silent Night",
+      "by": "Franz Xaver Gruber",
+      "file": "silent-night.mid"
+    },
+    {
+      "id": "joy-to-the-world",
+      "title": "Joy to the World",
+      "by": "Traditional, arr. Lowell Mason",
+      "file": "joy-to-the-world.mid"
+    },
+    {
+      "id": "can-can",
+      "title": "Can-Can",
+      "by": "Jacques Offenbach",
+      "file": "can-can.mid"
+    },
+    {
+      "id": "canon-in-d",
+      "title": "Canon in D (theme)",
+      "by": "Johann Pachelbel",
+      "file": "canon-in-d.mid"
+    },
+    {
+      "id": "minuet-in-g",
+      "title": "Minuet in G",
+      "by": "Christian Petzold",
+      "file": "minuet-in-g.mid"
+    },
+    {
+      "id": "greensleeves",
+      "title": "Greensleeves",
+      "by": "Traditional English",
+      "file": "greensleeves.mid"
+    }
+  ]
+}

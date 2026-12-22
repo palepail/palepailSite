@@ -55,10 +55,18 @@
         },
         {
           "title": "Crazy Chess",
-          "description": "Chess with rules you switch on: merge pieces, drop captured ones back in, explode on capture, wrap round the board. Play the computer, a friend, or an online room",
+          "description": "Chess with rules you switch on: merge pieces, drop captured ones back in, convert pawns with a bishop, wrap round the board. Play the computer, a friend, or an online room",
           "technologies": ["Angular", "TypeScript", "Firebase"],
           "image": "/resources/images/projects/crazyChess/preview.svg",
           "link": "/arcade/crazy-chess",
+          "status": [{ "name": "In Development" }]
+        },
+        {
+          "title": "Fiddlesticks",
+          "description": "A rhythm game you play on a real violin: the microphone hears your pitch. Lessons, drills and public-domain songs, with maps built from MIDI files",
+          "technologies": ["Angular", "TypeScript", "Web Audio", "MIDI"],
+          "image": "/resources/images/projects/fiddlesticks/preview.svg",
+          "link": "/arcade/fiddlesticks",
           "status": [{ "name": "In Development" }]
         },
         {

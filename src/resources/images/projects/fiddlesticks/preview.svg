@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" role="img" aria-label="Fiddlesticks: notes coming down four string lanes">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#171226"/>
+      <stop offset="1" stop-color="#0d0a17"/>
+    </linearGradient>
+    <linearGradient id="road" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1d1830"/>
+      <stop offset="1" stop-color="#2a2342"/>
+    </linearGradient>
+  </defs>
+  <rect width="400" height="300" fill="url(#bg)"/>
+  <polygon points="160,40 240,40 340,232 60,232" fill="url(#road)"/>
+  <g stroke="#ffffff" stroke-opacity="0.14">
+    <line x1="160" y1="40" x2="60" y2="232"/>
+    <line x1="180" y1="40" x2="130" y2="232"/>
+    <line x1="200" y1="40" x2="200" y2="232"/>
+    <line x1="220" y1="40" x2="270" y2="232"/>
+    <line x1="240" y1="40" x2="340" y2="232"/>
+    <line x1="134" y1="90" x2="266" y2="90"/>
+    <line x1="103" y1="150" x2="297" y2="150"/>
+  </g>
+  <polygon points="176,60 182,60 172,100 162,100" fill="#f2a541" opacity="0.85"/>
+  <circle cx="167" cy="100" r="9" fill="#f2a541"/>
+  <polygon points="207,96 215,96 222,150 210,150" fill="#4fa3e8" opacity="0.85"/>
+  <circle cx="216" cy="150" r="13" fill="#4fa3e8"/>
+  <text x="216" y="155" font-family="Segoe UI, sans-serif" font-size="15" font-weight="700" text-anchor="middle" fill="#15101f">2</text>
+  <polygon points="150,150 164,150 150,206 132,206" fill="#69c267" opacity="0.85"/>
+  <circle cx="141" cy="206" r="17" fill="#69c267" stroke="#fff" stroke-width="3"/>
+  <text x="141" y="212" font-family="Segoe UI, sans-serif" font-size="19" font-weight="700" text-anchor="middle" fill="#15101f">1</text>
+  <circle cx="268" cy="118" r="11" fill="#e8588a"/>
+  <text x="268" y="122" font-family="Segoe UI, sans-serif" font-size="12" font-weight="700" text-anchor="middle" fill="#15101f">0</text>
+  <g font-family="Segoe UI, sans-serif" font-size="15" font-weight="700" text-anchor="middle" fill="#f4eefc">
+    <rect x="66" y="226" width="60" height="24" rx="8" fill="#f2a541" fill-opacity="0.2" stroke="#f2a541"/>
+    <text x="96" y="243">G</text>
+    <rect x="136" y="226" width="60" height="24" rx="8" fill="#69c267" fill-opacity="0.7" stroke="#fff" stroke-width="2"/>
+    <text x="166" y="243">D</text>
+    <rect x="206" y="226" width="60" height="24" rx="8" fill="#4fa3e8" fill-opacity="0.2" stroke="#4fa3e8"/>
+    <text x="236" y="243">A</text>
+    <rect x="276" y="226" width="60" height="24" rx="8" fill="#e8588a" fill-opacity="0.2" stroke="#e8588a"/>
+    <text x="306" y="243">E</text>
+  </g>
+  <rect x="110" y="272" width="180" height="8" rx="4" fill="#ffffff" fill-opacity="0.1"/>
+  <rect x="180" y="272" width="40" height="8" rx="4" fill="#69c267" fill-opacity="0.6"/>
+  <polygon points="204,262 211,284 197,284" fill="#8fe3a0"/>
+</svg>
