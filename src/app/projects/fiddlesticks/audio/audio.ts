@@ -151,8 +151,55 @@ export class FiddleAudio {
     oscs[0].onended = () => this.voices.delete(voice);
   }
 
+  private held: { osc: OscillatorNode[]; gain: GainNode } | null = null;
+
+  /** Start (or re-pitch) a tone that sounds until `release`: a key held down on the keyboard. */
+  hold(midi: number, a4 = 440): void {
+    const ctx = this.context();
+    if (!ctx || !this.out) return;
+    const freq = midiToFreq(midi, a4);
+    const t = ctx.currentTime;
+    if (this.held) {
+      this.held.osc.forEach((o) => o.frequency.setValueAtTime(freq, t));
+      return;
+    }
+    const gain = ctx.createGain();
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = 4200;
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.exponentialRampToValueAtTime(0.16, t + 0.03);
+    const osc = [-4, 4].map((cents) => {
+      const o = ctx.createOscillator();
+      o.type = 'sawtooth';
+      o.frequency.value = freq;
+      o.detune.value = cents;
+      o.connect(filter);
+      o.start(t);
+      return o;
+    });
+    filter.connect(gain).connect(this.out);
+    this.held = { osc, gain };
+  }
+
+  /** Stop the held tone. */
+  release(): void {
+    const held = this.held;
+    this.held = null;
+    if (!held || !this.ctx) return;
+    const t = this.ctx.currentTime;
+    try {
+      held.gain.gain.cancelScheduledValues(t);
+      held.gain.gain.setTargetAtTime(0.0001, t, 0.025);
+      held.osc.forEach((o) => o.stop(t + 0.15));
+    } catch {
+      // already stopped
+    }
+  }
+
   /** Stop any guide tones still sounding. */
   hush(): void {
+    this.release();
     const t = this.ctx?.currentTime ?? 0;
     for (const v of this.voices) {
       try {

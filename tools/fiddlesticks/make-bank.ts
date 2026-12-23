@@ -108,6 +108,78 @@ const SONGS: Song[] = [
     id: 'greensleeves', title: 'Greensleeves', by: 'Traditional English', bpm: 108, beatsPerBar: 3,
     tune: 'A4 | C5:2 D5 | E5:1.5 F#5:.5 E5 | D5:2 B4 | G4:1.5 A4:.5 B4 | C5:2 A4 | A4:1.5 G#4:.5 A4 | B4:2 G#4 | E4:2 A4 | C5:2 D5 | E5:1.5 F#5:.5 E5 | D5:2 B4 | G4:1.5 A4:.5 B4 | C5:1.5 B4:.5 A4 | G#4:1.5 F#4:.5 G#4 | A4:3 | A4:3 | G5:3 | G5:1.5 F#5:.5 E5 | D5:2 B4 | G4:1.5 A4:.5 B4 | C5:2 A4 | A4:1.5 G#4:.5 A4 | B4:2 G#4 | E4:3 | G5:3 | G5:1.5 F#5:.5 E5 | D5:2 B4 | G4:1.5 A4:.5 B4 | C5:1.5 B4:.5 A4 | G#4:1.5 F#4:.5 G#4 | A4:3 | A4:2',
   },
+  {
+    id: 'au-clair-de-la-lune', title: 'Au Clair de la Lune', by: 'Traditional French', bpm: 100, beatsPerBar: 4,
+    tune: 'D4 D4 D4 E4 | F#4:2 E4:2 | D4 F#4 E4 E4 | D4:4 | D4 D4 D4 E4 | F#4:2 E4:2 | D4 F#4 E4 E4 | D4:4 | E4 E4 E4 E4 | B3:2 B3:2 | E4 D4 C#4 B3 | A3:4 | D4 D4 D4 E4 | F#4:2 E4:2 | D4 F#4 E4 E4 | D4:4',
+  },
+  {
+    id: 'old-macdonald', title: 'Old MacDonald Had a Farm', by: 'Traditional', bpm: 112, beatsPerBar: 4,
+    tune: 'G4 G4 G4 D4 | E4 E4 D4:2 | B4 B4 A4 A4 | G4:3 D4 | G4 G4 G4 D4 | E4 E4 D4:2 | B4 B4 A4 A4 | G4:4',
+  },
+  {
+    id: 'skip-to-my-lou', title: 'Skip to My Lou', by: 'Traditional', bpm: 116, beatsPerBar: 4,
+    tune: 'F#4 F#4 D4 D4 | F#4 F#4 A4:2 | E4 E4 C#4 C#4 | E4 E4 G4:2 | F#4 F#4 D4 D4 | F#4 F#4 A4:2 | E4 G4 F#4 E4 | D4:2 D4:2',
+  },
+  {
+    id: 'london-bridge', title: 'London Bridge Is Falling Down', by: 'Traditional English', bpm: 112, beatsPerBar: 4,
+    tune: 'A4:1.5 B4:.5 A4 G4 | F#4 G4 A4:2 | E4 F#4 G4:2 | F#4 G4 A4:2 | A4:1.5 B4:.5 A4 G4 | F#4 G4 A4:2 | E4:2 A4:2 | F#4 D4:3',
+  },
+  {
+    id: 'this-old-man', title: 'This Old Man', by: 'Traditional English', bpm: 108, beatsPerBar: 4,
+    tune: 'A4 F#4 A4:2 | A4 F#4 A4:2 | B4 A4 G4 F#4 | E4 F#4 G4:2 | F#4:.5 G4:.5 A4 D4:.5 D4:.5 D4:.5 D4:.5 | D4:.5 E4:.5 F#4:.5 G4:.5 A4:2 | A4 E4 E4 G4 | F#4 E4 D4:2',
+  },
+  {
+    id: 'camptown-races', title: 'Camptown Races', by: 'Stephen Foster', bpm: 120, beatsPerBar: 4,
+    tune: 'A4 A4 F#4 A4 | B4 A4 F#4:2 | F#4 E4:3 | F#4 E4:3 | A4 A4 F#4 A4 | B4 A4 F#4:2 | E4:2 F#4 E4 | D4:4',
+  },
+  {
+    id: 'long-long-ago', title: 'Long, Long Ago', by: 'Thomas Haynes Bayly', bpm: 104, beatsPerBar: 4,
+    tune: 'A4:2 A4 B4 | C#5:2 C#5 D5 | E5:2 F#5 E5 | C#5:4 | E5:2 D5 C#5 | B4:4 | D5:2 C#5 B4 | A4:4 | A4:2 A4 B4 | C#5:2 C#5 D5 | E5:2 F#5 E5 | C#5:4 | E5:2 D5 C#5 | B4:4 | D5:2 C#5 B4 | A4:4',
+  },
+  {
+    id: 'good-king-wenceslas', title: 'Good King Wenceslas', by: 'Traditional carol', bpm: 112, beatsPerBar: 4,
+    tune: 'G4 G4 G4 A4 | G4 G4 D4:2 | E4 D4 E4 F#4 | G4:2 G4:2 | G4 G4 G4 A4 | G4 G4 D4:2 | E4 D4 E4 F#4 | G4:2 G4:2 | D5 C5 B4 A4 | B4 A4 G4:2 | E4 D4 E4 F#4 | G4:2 G4:2 | D4 D4 E4 F#4 | G4 G4 A4:2 | D5 C5 B4 A4 | G4:2 C5:2 | G4:4',
+  },
+  {
+    id: 'drunken-sailor', title: 'Drunken Sailor', by: 'Traditional sea shanty', bpm: 116, beatsPerBar: 4,
+    tune: 'A4 A4:.5 A4:.5 A4 A4:.5 A4:.5 | A4 D4 F4 A4 | G4 G4:.5 G4:.5 G4 G4:.5 G4:.5 | G4 C4 E4 G4 | A4 A4:.5 A4:.5 A4 A4:.5 A4:.5 | A4 B4 C5 D5 | C5 A4 G4 E4 | D4:2 D4:2',
+  },
+  {
+    id: 'deck-the-halls', title: 'Deck the Halls', by: 'Traditional Welsh', bpm: 120, beatsPerBar: 4,
+    tune: 'A4:1.5 G4:.5 F#4 E4 | D4 E4 F#4 D4 | E4:.5 F#4:.5 G4:.5 E4:.5 F#4:1.5 E4:.5 | D4 C#4 D4:2 | A4:1.5 G4:.5 F#4 E4 | D4 E4 F#4 D4 | E4:.5 F#4:.5 G4:.5 E4:.5 F#4:1.5 E4:.5 | D4 C#4 D4:2 | E4:1.5 F#4:.5 G4 E4 | F#4:1.5 G4:.5 A4 E4 | F#4:.5 G#4:.5 A4 B4:.5 C#5:.5 D5 | C#5 B4 A4:2 | A4:1.5 G4:.5 F#4 E4 | D4 E4 F#4 D4 | B4:.5 B4:.5 B4:.5 B4:.5 A4:1.5 G4:.5 | F#4 E4 D4:2',
+  },
+  {
+    id: 'we-wish-you-a-merry-christmas', title: 'We Wish You a Merry Christmas', by: 'Traditional English', bpm: 132, beatsPerBar: 3,
+    tune: 'D4 | G4 G4:.5 A4:.5 G4:.5 F#4:.5 | E4 E4 E4 | A4 A4:.5 B4:.5 A4:.5 G4:.5 | F#4 D4 D4 | B4 B4:.5 C5:.5 B4:.5 A4:.5 | G4 E4 D4:.5 D4:.5 | E4 A4 F#4 | G4:2',
+  },
+  {
+    id: 'clementine', title: 'Oh My Darling, Clementine', by: 'Traditional', bpm: 116, beatsPerBar: 3,
+    tune: 'G4:.75 G4:.25 | G4 D4 B4:.75 B4:.25 | B4 G4 G4:.75 B4:.25 | D5 D5 C5:.75 B4:.25 | A4:2 A4:.75 B4:.25 | C5 C5 B4:.75 A4:.25 | B4 G4 G4:.75 B4:.25 | A4 D4 F#4:.75 A4:.25 | G4:2',
+  },
+  {
+    id: 'sakura', title: 'Sakura, Sakura', by: 'Traditional Japanese', bpm: 84, beatsPerBar: 4,
+    tune: 'A4 A4 B4:2 | A4 A4 B4:2 | A4 B4 C5 B4 | A4 B4:.5 A4:.5 F4:2 | E4 C4 E4 F4 | E4 E4:.5 C4:.5 B3:2 | A4 B4 C5 B4 | A4 B4:.5 A4:.5 F4:2 | E4 C4 E4 F4 | E4 E4:.5 C4:.5 B3:2 | A4 A4 B4:2 | A4 A4 B4:2 | E4 F4 B4:.5 A4:.5 F4 | E4:4',
+  },
+  {
+    id: 'largo-new-world', title: 'Largo from the New World Symphony', by: 'Antonín Dvořák', bpm: 66, beatsPerBar: 4,
+    tune: 'F#4:1.5 A4:.5 A4:2 | F#4:1.5 E4:.5 D4:2 | E4:1.5 F#4:.5 A4:1.5 F#4:.5 | E4:4 | F#4:1.5 A4:.5 A4:2 | F#4:1.5 E4:.5 D4:2 | E4 F#4 E4:1.5 D4:.5 | D4:4',
+  },
+  {
+    id: 'swan-lake', title: 'Swan Lake (theme)', by: 'Pyotr Ilyich Tchaikovsky', bpm: 88, beatsPerBar: 4,
+    tune: 'F#5:4 | B4 C#5 D5 E5 | F#5:3 D5 | F#5:3 D5 | F#5:3 B4 | D5 B4 G4 D5 | B4:4 | F#5:4 | B4 C#5 D5 E5 | F#5:3 D5 | F#5:3 D5 | F#5:3 B4 | D5 B4 G4 D5 | B4:4',
+  },
+  {
+    id: 'eine-kleine-nachtmusik', title: 'Eine kleine Nachtmusik (opening)', by: 'Wolfgang Amadeus Mozart', bpm: 120, beatsPerBar: 4,
+    tune: 'G4 r:.5 D4:.5 G4 r:.5 D4:.5 | G4:.5 D4:.5 G4:.5 B4:.5 D5:2 | C5 r:.5 A4:.5 C5 r:.5 A4:.5 | C5:.5 A4:.5 F#4:.5 A4:.5 D4:2 | G4 r:.5 D4:.5 G4 r:.5 D4:.5 | G4:.5 D4:.5 G4:.5 B4:.5 D5:2 | C5 r:.5 A4:.5 C5 r:.5 A4:.5 | C5:.5 A4:.5 F#4:.5 A4:.5 D4:2',
+  },
+  {
+    id: 'hall-of-the-mountain-king', title: 'In the Hall of the Mountain King', by: 'Edvard Grieg', bpm: 104, beatsPerBar: 4,
+    tune: 'B3:.5 C#4:.5 D4:.5 E4:.5 F#4:.5 D4:.5 F#4 | F4:.5 C#4:.5 F4 E4:.5 C4:.5 E4 | B3:.5 C#4:.5 D4:.5 E4:.5 F#4:.5 D4:.5 F#4:.5 B4:.5 | A4:.5 F#4:.5 D4:.5 F#4:.5 A4:2 | B3:.5 C#4:.5 D4:.5 E4:.5 F#4:.5 D4:.5 F#4 | F4:.5 C#4:.5 F4 E4:.5 C4:.5 E4 | B3:.5 C#4:.5 D4:.5 E4:.5 F#4:.5 D4:.5 F#4:.5 B4:.5 | A4:.5 F#4:.5 D4:.5 F#4:.5 A4:2',
+  },
+  {
+    id: 'fur-elise', title: 'Für Elise (theme)', by: 'Ludwig van Beethoven', bpm: 126, beatsPerBar: 3,
+    tune: 'E5:.5 D#5:.5 | E5:.5 D#5:.5 E5:.5 B4:.5 D5:.5 C5:.5 | A4 r:.5 C4:.5 E4:.5 A4:.5 | B4 r:.5 E4:.5 G#4:.5 B4:.5 | C5 r:.5 E4:.5 E5:.5 D#5:.5 | E5:.5 D#5:.5 E5:.5 B4:.5 D5:.5 C5:.5 | A4 r:.5 C4:.5 E4:.5 A4:.5 | B4 r:.5 E4:.5 C5:.5 B4:.5 | A4:2',
+  },
 ];
 
 /** Length of a bar of notation in beats. */

@@ -122,6 +122,13 @@
             </div>
           </div>
           <div class="fs-field">
+            <span>Play with</span>
+            <div class="fs-seg">
+              <button type="button" [class.on]="settings().input === 'mic'" (click)="set('input', 'mic')">Violin (microphone)</button>
+              <button type="button" [class.on]="settings().input === 'keys'" (click)="set('input', 'keys')">Keyboard</button>
+            </div>
+          </div>
+          <div class="fs-field">
             <span>Guides</span>
             <div class="fs-seg">
               <button type="button" [class.on]="settings().bowing" [attr.aria-pressed]="settings().bowing" (click)="set('bowing', !settings().bowing)">Bow direction</button>
@@ -141,6 +148,15 @@
             These are the usual conventions, not scored: the game hears pitch, not the bow or the finger.
           }
         </p>
+        @if (settings().input === 'keys') {
+          <div class="fs-keys">
+            <p>For trying the game without a violin. Each row of keys is a string, and each key along it is one semitone higher, like sliding a finger up the string. Hold a key for as long as the note lasts; every note shows the key to press. Hold Shift to play 40 cents sharp. Keyboard runs are not saved as bests.</p>
+            <pre aria-label="Keyboard layout">E  1 2 3 4 5 6 7 8 9 0 - =
+A  Q W E R T Y U I O P [ ]
+D  A S D F G H J K L ; '
+G  Z X C V B N M , . /</pre>
+          </div>
+        }
         @if (settings().guide) {
           <p class="fs-note">Wear headphones with the guide tone on. Through speakers the microphone hears the guide and scores it as you.</p>
         }
@@ -197,7 +213,7 @@
         <header class="fs-head">
           <div>
             <h1>{{ selected()?.title }}</h1>
-            <p class="fs-lede">{{ settings().mode === 'watch' ? 'That is how it goes.' : settings().mode === 'practice' ? 'Practice run' : 'Played at ' + percent(settings().speed) + '% speed' }}</p>
+            <p class="fs-lede">{{ settings().mode === 'watch' ? 'That is how it goes.' : settings().mode === 'practice' ? 'Practice run' : 'Played at ' + percent(settings().speed) + '% speed' }}{{ settings().mode !== 'watch' && settings().input === 'keys' ? ' · on the keyboard (not saved)' : '' }}</p>
           </div>
         </header>
 

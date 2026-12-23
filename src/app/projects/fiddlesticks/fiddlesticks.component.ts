@@ -4,6 +4,7 @@ import { FiddleAudio } from './audio/audio';
 import { LESSONS } from './content/lessons';
 import { planBowing, planFingering } from './engine/bowing';
 import { Chart, chartBeats, chartFromMidi, difficulty, melodyTracks, timeline } from './engine/chart';
+import { SHIFT_CENTS, midiForCode } from './engine/keys';
 import { parseMidi } from './engine/midi';
 import { PitchSmoother, noteName } from './engine/pitch';
 import { Session, Summary } from './engine/session';
@@ -47,6 +48,8 @@ interface Settings {
   bowing: boolean;
   /** Suggest the fourth finger where it saves a string crossing. */
   fourth: boolean;
+  /** Where notes come from: the microphone, or the computer keyboard (for trying things without a violin). */
+  input: 'mic' | 'keys';
 }
 
 interface Best {
@@ -65,7 +68,7 @@ const SETTINGS_KEY = 'fiddlesticks.settings';
 const BEST_KEY = 'fiddlesticks.best';
 const IMPORTS_KEY = 'fiddlesticks.imports';
 const BANK = 'assets/fiddlesticks/midi/';
-const DEFAULTS: Settings = { mode: 'play', speed: 1, strictness: 'normal', click: true, guide: false, latency: 90, a4: 440, bowing: true, fourth: false };
+const DEFAULTS: Settings = { mode: 'play', speed: 1, strictness: 'normal', click: true, guide: false, latency: 90, a4: 440, bowing: true, fourth: false, input: 'mic' };
 const TOLERANCE: Record<Strictness, number> = { easy: 50, normal: 35, strict: 20 };
 
 function load<T>(key: string, fallback: T): T {
@@ -150,6 +153,9 @@ export class FiddlesticksComponent implements OnInit, OnDestroy {
   private nextTone = 0;
   /** Practice mode with the guide on: ignore the microphone until this time, so the guide is not heard as the player. */
   private deafUntil = 0;
+  /** Keys held down in keyboard mode, oldest first; the newest is the note sounding. */
+  private heldKeys: { code: string; midi: number }[] = [];
+  private shift = false;
   private resizer: ResizeObserver | null = null;
   private tunerRaf = 0;
   private tunerLast = 0;
@@ -322,7 +328,7 @@ export class FiddlesticksComponent implements OnInit, OnDestroy {
     const s = this.settings();
     this.micError.set('');
     this.audio.wake();
-    if (s.mode !== 'watch') {
+    if (s.mode !== 'watch' && s.input === 'mic') {
       this.starting.set(true);
       try {
         await this.audio.startMic();
@@ -340,7 +346,8 @@ export class FiddlesticksComponent implements OnInit, OnDestroy {
     while (leadBeats * beat < 2.2) leadBeats += item.chart.beatsPerBar;
     this.session = new Session(notes, {
       tolerance: TOLERANCE[s.strictness],
-      latency: s.latency / 1000,
+      // A key press is heard at once; only a microphone lags.
+      latency: s.input === 'keys' ? 0 : s.latency / 1000,
       wait: s.mode === 'practice',
       leadIn: leadBeats * beat,
     });
@@ -349,6 +356,7 @@ export class FiddlesticksComponent implements OnInit, OnDestroy {
     this.lastBeat = -Infinity;
     this.nextTone = 0;
     this.deafUntil = 0;
+    this.heldKeys = [];
     this.lastFrame = 0;
     this.paused.set(false);
     this.summary.set(null);
@@ -358,8 +366,10 @@ export class FiddlesticksComponent implements OnInit, OnDestroy {
   togglePause(): void {
     if (this.screen() !== 'play') return;
     this.paused.update((p) => !p);
-    if (this.paused()) this.audio.hush();
-    else this.audio.wake();
+    if (this.paused()) {
+      this.heldKeys = [];
+      this.audio.hush();
+    } else this.audio.wake();
   }
 
   restart(): void {
@@ -376,7 +386,8 @@ export class FiddlesticksComponent implements OnInit, OnDestroy {
     this.audio.stopMic();
     const result = session.summary();
     this.summary.set(result);
-    if (this.settings().mode !== 'watch') {
+    // A keyboard run is for trying things out: it does not count as a best.
+    if (this.settings().mode !== 'watch' && this.settings().input === 'mic') {
       const old = this.best()[item.id];
       if (!old || result.accuracy > old.accuracy || (result.accuracy === old.accuracy && result.score > old.score)) {
         this.best.update((b) => ({ ...b, [item.id]: { stars: result.stars, accuracy: result.accuracy, score: result.score } }));
@@ -416,6 +427,7 @@ export class FiddlesticksComponent implements OnInit, OnDestroy {
     this.lastFrame = now;
     const s = this.settings();
     const watching = s.mode === 'watch';
+    const keys = !watching && s.input === 'keys';
     const beat = 60 / (item.chart.bpm * s.speed);
     let pitch: number | null = null;
     let level = 0;
@@ -423,8 +435,15 @@ export class FiddlesticksComponent implements OnInit, OnDestroy {
     if (!this.paused()) {
       if (watching) {
         // The game plays itself: it "hears" exactly the note that is due.
-        const note = session.notes[session.target];
-        if (note && session.time >= note.t && session.time <= note.t + note.d) pitch = note.midi;
+        // The note due may be the one after the one still being judged: look at both.
+        for (let i = Math.max(0, session.target); i < Math.min(session.notes.length, session.target + 3); i++) {
+          const note = session.notes[i];
+          if (session.time >= note.t && session.time <= note.t + note.d) pitch = note.midi;
+        }
+      } else if (keys) {
+        const key = this.heldKeys[this.heldKeys.length - 1];
+        pitch = key ? key.midi + (this.shift ? SHIFT_CENTS / 100 : 0) : null;
+        level = key ? 0.3 : 0;
       } else {
         const heard = now >= this.deafUntil ? this.audio.hear(s.a4) : null;
         level = heard?.level ?? 0;
@@ -442,7 +461,8 @@ export class FiddlesticksComponent implements OnInit, OnDestroy {
       // Guide tone as each note begins.
       while (this.nextTone < session.notes.length && session.notes[this.nextTone].t <= session.time) {
         const note = session.notes[this.nextTone++];
-        if (watching || s.guide) {
+        // With the keyboard the player's own key makes the sound; a guide on top would only muddy it.
+        if (watching || (s.guide && !keys)) {
           const length = s.mode === 'practice' ? Math.min(note.d, 0.6) : note.d;
           this.audio.tone(note.midi, length, s.a4);
           if (s.mode === 'practice') {
@@ -455,7 +475,7 @@ export class FiddlesticksComponent implements OnInit, OnDestroy {
         this.finish();
         return;
       }
-    } else if (!watching) {
+    } else if (!watching && !keys) {
       // Still show what is being heard while paused: handy for finding a note.
       const heard = this.audio.hear(s.a4);
       level = heard?.level ?? 0;
@@ -477,6 +497,7 @@ export class FiddlesticksComponent implements OnInit, OnDestroy {
       tolerance: TOLERANCE[s.strictness],
       paused: this.paused(),
       watching,
+      keys,
     }, dt);
   };
 
@@ -538,10 +559,45 @@ export class FiddlesticksComponent implements OnInit, OnDestroy {
   @HostListener('document:keydown', ['$event'])
   onKey(event: KeyboardEvent): void {
     if (this.screen() !== 'play') return;
-    if (event.key === ' ' || event.key === 'p' || event.key === 'P') {
+    this.shift = event.shiftKey;
+    const keys = this.settings().mode !== 'watch' && this.settings().input === 'keys';
+    if (event.key === 'Escape') this.quit();
+    else if (event.code === 'Space' || (!keys && (event.key === 'p' || event.key === 'P'))) {
       event.preventDefault();
       this.togglePause();
-    } else if (event.key === 'Escape') this.quit();
+    } else if (keys && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      const midi = midiForCode(event.code);
+      if (midi === null) return;
+      // The slash and quote keys would otherwise open the browser's find bar.
+      event.preventDefault();
+      if (event.repeat || this.paused()) return;
+      this.heldKeys = this.heldKeys.filter((k) => k.code !== event.code);
+      this.heldKeys.push({ code: event.code, midi });
+      this.soundHeldKey();
+    }
+  }
+
+  @HostListener('document:keyup', ['$event'])
+  onKeyUp(event: KeyboardEvent): void {
+    this.shift = event.shiftKey;
+    if (!this.heldKeys.length) return;
+    this.heldKeys = this.heldKeys.filter((k) => k.code !== event.code);
+    this.soundHeldKey();
+  }
+
+  /** A window that loses focus never sees the key come back up: let go of everything. */
+  @HostListener('window:blur')
+  onBlur(): void {
+    this.heldKeys = [];
+    this.shift = false;
+    this.audio.release();
+  }
+
+  /** Sound the newest key still held, or stop if none is. */
+  private soundHeldKey(): void {
+    const key = this.heldKeys[this.heldKeys.length - 1];
+    if (key) this.audio.hold(key.midi + (this.shift ? SHIFT_CENTS / 100 : 0), this.settings().a4);
+    else this.audio.release();
   }
 
   @HostListener('document:visibilitychange')

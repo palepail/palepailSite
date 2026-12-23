@@ -329,6 +329,27 @@
   font-weight: 700;
 }
 
+.fs-keys {
+  margin: 0 0 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--fs-line);
+  border-radius: 10px;
+  background: var(--fs-panel);
+  color: var(--fs-muted);
+  font-size: 0.95rem;
+}
+
+.fs-keys p {
+  margin: 0 0 10px;
+}
+
+.fs-keys pre {
+  margin: 0;
+  overflow-x: auto;
+  color: var(--fs-ink);
+  font: 600 0.95rem/1.7 Consolas, 'Courier New', monospace;
+}
+
 .fs-actions {
   display: flex;
   flex-wrap: wrap;

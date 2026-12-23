@@ -125,6 +125,114 @@
       "title": "Greensleeves",
       "by": "Traditional English",
       "file": "greensleeves.mid"
+    },
+    {
+      "id": "au-clair-de-la-lune",
+      "title": "Au Clair de la Lune",
+      "by": "Traditional French",
+      "file": "au-clair-de-la-lune.mid"
+    },
+    {
+      "id": "old-macdonald",
+      "title": "Old MacDonald Had a Farm",
+      "by": "Traditional",
+      "file": "old-macdonald.mid"
+    },
+    {
+      "id": "skip-to-my-lou",
+      "title": "Skip to My Lou",
+      "by": "Traditional",
+      "file": "skip-to-my-lou.mid"
+    },
+    {
+      "id": "london-bridge",
+      "title": "London Bridge Is Falling Down",
+      "by": "Traditional English",
+      "file": "london-bridge.mid"
+    },
+    {
+      "id": "this-old-man",
+      "title": "This Old Man",
+      "by": "Traditional English",
+      "file": "this-old-man.mid"
+    },
+    {
+      "id": "camptown-races",
+      "title": "Camptown Races",
+      "by": "Stephen Foster",
+      "file": "camptown-races.mid"
+    },
+    {
+      "id": "long-long-ago",
+      "title": "Long, Long Ago",
+      "by": "Thomas Haynes Bayly",
+      "file": "long-long-ago.mid"
+    },
+    {
+      "id": "good-king-wenceslas",
+      "title": "Good King Wenceslas",
+      "by": "Traditional carol",
+      "file": "good-king-wenceslas.mid"
+    },
+    {
+      "id": "drunken-sailor",
+      "title": "Drunken Sailor",
+      "by": "Traditional sea shanty",
+      "file": "drunken-sailor.mid"
+    },
+    {
+      "id": "deck-the-halls",
+      "title": "Deck the Halls",
+      "by": "Traditional Welsh",
+      "file": "deck-the-halls.mid"
+    },
+    {
+      "id": "we-wish-you-a-merry-christmas",
+      "title": "We Wish You a Merry Christmas",
+      "by": "Traditional English",
+      "file": "we-wish-you-a-merry-christmas.mid"
+    },
+    {
+      "id": "clementine",
+      "title": "Oh My Darling, Clementine",
+      "by": "Traditional",
+      "file": "clementine.mid"
+    },
+    {
+      "id": "sakura",
+      "title": "Sakura, Sakura",
+      "by": "Traditional Japanese",
+      "file": "sakura.mid"
+    },
+    {
+      "id": "largo-new-world",
+      "title": "Largo from the New World Symphony",
+      "by": "Antonín Dvořák",
+      "file": "largo-new-world.mid"
+    },
+    {
+      "id": "swan-lake",
+      "title": "Swan Lake (theme)",
+      "by": "Pyotr Ilyich Tchaikovsky",
+      "file": "swan-lake.mid"
+    },
+    {
+      "id": "eine-kleine-nachtmusik",
+      "title": "Eine kleine Nachtmusik (opening)",
+      "by": "Wolfgang Amadeus Mozart",
+      "file": "eine-kleine-nachtmusik.mid"
+    },
+    {
+      "id": "hall-of-the-mountain-king",
+      "title": "In the Hall of the Mountain King",
+      "by": "Edvard Grieg",
+      "file": "hall-of-the-mountain-king.mid"
+    },
+    {
+      "id": "fur-elise",
+      "title": "Für Elise (theme)",
+      "by": "Ludwig van Beethoven",
+      "file": "fur-elise.mid"
     }
   ]
 }
